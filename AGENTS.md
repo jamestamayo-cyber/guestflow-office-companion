@@ -37,3 +37,5 @@ use the editor.
 - Pure business rules (sign-in check, role routing, admin access, validation, retention eligibility) live in `src/lib/ovms/*.ts` and are covered by `src/lib/ovms/rules.test.ts`; keep UI-free logic there so it stays testable.
 - Signed-in pages sit under the `_authenticated` layout (app shell + idle auto-logout); admin-only pages sit under `_authenticated.admin`, which renders Access Denied for non-admins.
 - Visitor host selection uses the shared searchable Popover/Command picker rather than native datalist, so mobile browsers can reliably open suggestions while preserving custom names.
+- Staff provisioning goes through the service and an authenticated server function; verify the existing active-admin profile through RLS before loading the privileged client, and roll back Auth creation on profile/audit failures to avoid incomplete accounts.
+- Server-function calls attach the current Supabase bearer session using function middleware, so server authorization never trusts browser role snapshots.

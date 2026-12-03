@@ -173,6 +173,31 @@ beforeEach(() => {
 });
 
 describe("Supabase OVMS service", () => {
+  it("refreshes staff and logs after server-side account creation without changing the admin session", async () => {
+    const provision = vi.fn(async () => {
+      tables.profiles.push({
+        id: "new-staff", email: "cdomingo@guestflow.local", username: "cdomingo",
+        name: "Carla Domingo", role: "user", status: "active", created_at: now, last_login_at: null,
+      });
+      tables.activity_logs.push({ id: "LOG-staff", timestamp: now, user_id: "staff-admin", user_name: "Ramon Villanueva", action: "Added staff", record_id: "new-staff" });
+      return { ok: true as const };
+    });
+    const result = await officeService.addStaff({ name: "Carla Domingo", username: "cdomingo", role: "receptionist", password: "Staff@2026" }, provision);
+    expect(result.result.ok).toBe(true);
+    expect(result.state.users).toContainEqual(expect.objectContaining({ id: "new-staff", role: "receptionist", password: "" }));
+    expect(result.state.logs).toContainEqual(expect.objectContaining({ action: "Added staff", recordId: "new-staff" }));
+    expect(result.state.session?.userId).toBe("staff-admin");
+  });
+  it("does not queue staff credentials while offline", async () => {
+    await officeService.load();
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    const provision = vi.fn();
+    const result = await officeService.addStaff({ name: "Carla Domingo", username: "cdomingo", role: "receptionist", password: "Staff@2026" }, provision);
+    expect(result.result.ok).toBe(false);
+    expect(provision).not.toHaveBeenCalled();
+    expect(officeService.getPendingSyncCount()).toBe(0);
+    expect(localStorage.getItem("guestflow_cached_state")).not.toContain("Staff@2026");
+  });
   it("maps database rows and loads archived and active records for a signed-in user", async () => {
     tables.visitors.push({
       id: "VIS-0002",

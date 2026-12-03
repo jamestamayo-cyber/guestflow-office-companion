@@ -34,7 +34,7 @@ import { compareSync, hashSync } from "bcryptjs";
 import { supabase } from "@/integrations/supabase/client";
 import { sessionRemaining, type AuthResult } from "@/lib/ovms/rules";
 import { toLocalPhone } from "@/lib/ovms/format";
-import { isStrongPassword, isValidUsername, validateVisitor } from "@/lib/ovms/validation";
+import { isValidUsername, validateVisitor } from "@/lib/ovms/validation";
 import type { ActivityLog, AppState, LogAction, Role, StaffUser, Visitor } from "@/lib/ovms/types";
 import {
   mapActivityRow,
@@ -44,6 +44,11 @@ import {
   type ProfileRow,
   type VisitorRow,
 } from "@/lib/ovms/rows";
+import {
+  staffAccountSchema,
+  type StaffAccountInput,
+  type StaffAccountResult,
+} from "@/lib/ovms/staff-account";
 
 // The generated Supabase client, retyped once here so every query below is checked
 // against the generated Database types.
@@ -1576,18 +1581,20 @@ export const officeService = {
 
   restoreVisitor: (id: string) => officeService.restoreVisitors([id]),
 
-  addStaff: (input: { name: string; username: string; role: Role; password: string }) =>
+  addStaff: (
+    input: StaffAccountInput,
+    provision: (options: { data: StaffAccountInput }) => Promise<StaffAccountResult>,
+  ) =>
     mutate(async () => {
+      if (!isBrowserOnline()) {
+        return { ok: false, error: "Connect to the internet to create staff accounts." };
+      }
       await getActor(true);
-      const username = input.username.trim().toLowerCase();
-      if (!input.name.trim() || !isValidUsername(username) || !isStrongPassword(input.password)) {
+      const parsed = staffAccountSchema.safeParse(input);
+      if (!parsed.success) {
         return { ok: false, error: "Please enter valid account details and a strong password." };
       }
-      return {
-        ok: false,
-        error:
-          "Staff accounts must be created through a trusted Supabase Auth invitation flow; browser-side account provisioning is disabled.",
-      };
+      return provision({ data: parsed.data });
     }),
 
   updateStaff: (id: string, input: { name: string; username: string; role: Role }) =>
