@@ -36,3 +36,4 @@ use the editor.
 - Table sorting/pagination and export serialization use shared pure helpers so every screen and downloaded report use the same real records.
 - Pure business rules (sign-in check, role routing, admin access, validation, retention eligibility) live in `src/lib/ovms/*.ts` and are covered by `src/lib/ovms/rules.test.ts`; keep UI-free logic there so it stays testable.
 - Signed-in pages sit under the `_authenticated` layout (app shell + idle auto-logout); admin-only pages sit under `_authenticated.admin`, which renders Access Denied for non-admins.
+- Visitor host selection uses the shared searchable Popover/Command picker rather than native datalist, so mobile browsers can reliably open suggestions while preserving custom names.

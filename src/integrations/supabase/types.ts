@@ -14,13 +14,139 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      activity_logs: {
+        Row: {
+          action: string
+          changes: Json | null
+          details: string | null
+          id: string
+          reason: string | null
+          record_id: string | null
+          timestamp: string
+          user_id: string | null
+          user_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          changes?: Json | null
+          details?: string | null
+          id: string
+          reason?: string | null
+          record_id?: string | null
+          timestamp?: string
+          user_id?: string | null
+          user_name: string
+        }
+        Update: {
+          action?: string
+          changes?: Json | null
+          details?: string | null
+          id?: string
+          reason?: string | null
+          record_id?: string | null
+          timestamp?: string
+          user_id?: string | null
+          user_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activity_logs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          last_login_at: string | null
+          name: string
+          role: string
+          status: string
+          username: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: string
+          id: string
+          last_login_at?: string | null
+          name: string
+          role?: string
+          status?: string
+          username: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          last_login_at?: string | null
+          name?: string
+          role?: string
+          status?: string
+          username?: string
+        }
+        Relationships: []
+      }
+      visitors: {
+        Row: {
+          archived: boolean
+          archived_at: string | null
+          contact: string
+          full_name: string
+          host: string
+          id: string
+          purpose: string
+          registered_by: string | null
+          time_in: string
+          time_out: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          archived?: boolean
+          archived_at?: string | null
+          contact: string
+          full_name: string
+          host: string
+          id: string
+          purpose: string
+          registered_by?: string | null
+          time_in?: string
+          time_out?: string | null
+        }
+        Update: {
+          archived?: boolean
+          archived_at?: string | null
+          contact?: string
+          full_name?: string
+          host?: string
+          id?: string
+          purpose?: string
+          registered_by?: string | null
+          time_in?: string
+          time_out?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitors_registered_by_fkey"
+            columns: ["registered_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_guestflow_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
