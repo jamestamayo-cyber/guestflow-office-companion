@@ -112,18 +112,23 @@ create policy "profiles_update_self_or_admin" on public.profiles
   );
 
 drop policy if exists "visitors_read_owner_or_admin" on public.visitors;
-create policy "visitors_read_owner_or_admin" on public.visitors
+drop policy if exists "visitors_read_all_staff" on public.visitors;
+-- Shared front-desk records: staff can see visitors registered by any shift or admin.
+create policy "visitors_read_all_staff" on public.visitors
   for select to authenticated
-  using (registered_by = (select auth.uid()) or (select public.is_guestflow_admin()));
+  using (true);
 drop policy if exists "visitors_insert_owner_or_admin" on public.visitors;
 create policy "visitors_insert_owner_or_admin" on public.visitors
   for insert to authenticated
   with check (registered_by = (select auth.uid()) or (select public.is_guestflow_admin()));
 drop policy if exists "visitors_update_owner_or_admin" on public.visitors;
-create policy "visitors_update_owner_or_admin" on public.visitors
+drop policy if exists "visitors_update_staff_or_admin" on public.visitors;
+-- Matches the live policy: shared UPDATE enables cross-shift checkout, but is not
+-- column-restricted to time_out. Anonymous access remains excluded.
+create policy "visitors_update_staff_or_admin" on public.visitors
   for update to authenticated
-  using (registered_by = (select auth.uid()) or (select public.is_guestflow_admin()))
-  with check (registered_by = (select auth.uid()) or (select public.is_guestflow_admin()));
+  using (true)
+  with check (true);
 drop policy if exists "visitors_delete_owner_or_admin" on public.visitors;
 create policy "visitors_delete_owner_or_admin" on public.visitors
   for delete to authenticated
