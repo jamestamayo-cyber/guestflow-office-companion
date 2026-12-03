@@ -14,16 +14,16 @@ export function selectTableRows<T>(
   page: number,
   size: number,
 ) {
-  const q = query.trim().toLowerCase();
+  const searchTerm = query.trim().toLowerCase();
   const filtered = rows
-    .filter((row) => search(row).toLowerCase().includes(q))
-    .sort((a, b) => compare(a, b) * (descending ? -1 : 1));
-  const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const current = Math.min(Math.max(page, 1), pages);
+    .filter((row) => search(row).toLowerCase().includes(searchTerm))
+    .sort((left, right) => compare(left, right) * (descending ? -1 : 1));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / size));
+  const currentPage = Math.min(Math.max(page, 1), pageCount);
   return {
-    rows: filtered.slice((current - 1) * size, current * size),
+    rows: filtered.slice((currentPage - 1) * size, currentPage * size),
     total: filtered.length,
-    pages,
-    page: current,
+    pages: pageCount,
+    page: currentPage,
   };
 }

@@ -36,70 +36,19 @@ import { sessionRemaining, type AuthResult } from "@/lib/ovms/rules";
 import { toLocalPhone } from "@/lib/ovms/format";
 import { isStrongPassword, isValidUsername, validateVisitor } from "@/lib/ovms/validation";
 import type { ActivityLog, AppState, LogAction, Role, StaffUser, Visitor } from "@/lib/ovms/types";
-
-// ---------------------------------------------------------------------------
-// Row types — the exact snake_case shapes returned by Postgres.
-// Kept separate from the app's camelCase types so a schema change breaks the
-// mapper in one place instead of leaking into components.
-// ---------------------------------------------------------------------------
-type DbClient = SupabaseClient;
-type ProfileRow = {
-  id: string;
-  email: string;
-  username: string;
-  name: string;
-  role: "user" | "admin";
-  status: "active" | "inactive";
-  created_at: string;
-  last_login_at: string | null;
-};
-type VisitorRow = {
-  id: string;
-  full_name: string;
-  contact: string;
-  purpose: string;
-  host: string;
-  time_in: string;
-  time_out: string | null;
-  archived: boolean;
-  archived_at: string | null;
-  registered_by: string | null;
-};
-type ActivityRow = {
-  id: string;
-  timestamp: string;
-  user_id: string | null;
-  user_name: string;
-  action: string;
-  record_id: string | null;
-  details: string | null;
-  reason: string | null;
-  changes: unknown;
-};
+import {
+  mapActivityRow,
+  mapProfileRow,
+  mapVisitorRow,
+  type ActivityRow,
+  type ProfileRow,
+  type VisitorRow,
+} from "@/lib/ovms/rows";
 
 // The generated Supabase client, retyped once here so every query below is checked
 // against the generated Database types.
+type DbClient = SupabaseClient;
 const db = supabase as DbClient;
-
-// Runtime allow-list of audit actions. Rows arriving from the database are checked
-// against it in `mapLog()`, so an unexpected action string fails loudly instead of
-// silently widening the app's `LogAction` union at runtime.
-const actions = new Set<LogAction>([
-  "Login",
-  "Logout",
-  "Session expired",
-  "Registered visitor",
-  "Checked-out visitor",
-  "Edited visitor",
-  "Archived record",
-  "Restored record",
-  "Added staff",
-  "Edited staff",
-  "Deactivated staff",
-  "Activated staff",
-  "Reset password",
-  "Exported report",
-]);
 
 // The state rendered before anything has been loaded (first run, no cache, signed out).
 const emptyState = (): AppState => ({
@@ -109,6 +58,21 @@ const emptyState = (): AppState => ({
   session: null,
   seq: { visitor: 0, log: 0, user: 0 },
 });
+
+// Small named helpers for idioms this module repeats often. They exist so the
+// call sites read as intent ("now", "we have storage") instead of plumbing.
+
+/** Every timestamp we persist is ISO-8601 UTC. */
+const nowIso = (): string => new Date().toISOString();
+
+/** `localStorage` is absent during SSR and in locked-down browsers. */
+const hasLocalStorage = (): boolean => typeof localStorage !== "undefined";
+
+/** Ids only need to be unique within one browser, so a UUID is plenty. */
+const newUuid = (): string => crypto.randomUUID();
+
+/** The cached snapshot, or a blank state on a first run. */
+const currentCachedState = (): AppState => readCachedState() ?? emptyState();
 
 // Module-scope scratch values shared by the offline helpers. These are intentionally
 // *not* React state: they track the session's last-activity timestamp and the user
@@ -265,7 +229,7 @@ function dispatchSyncState(status: "syncing" | "synced" | "error"): void {
  * is reported to the user instead of being silently discarded.
  */
 function readOfflineQueue(): QueuedMutation[] {
-  if (typeof localStorage === "undefined") return [];
+  if (!hasLocalStorage()) return [];
   const stored = localStorage.getItem(QUEUE_KEY);
   const legacy = localStorage.getItem(LEGACY_QUEUE_KEY);
   const currentItems: unknown = stored ? JSON.parse(stored) : [];
@@ -289,8 +253,7 @@ function readOfflineQueue(): QueuedMutation[] {
  * pretending a write was queued would lose the user's work silently.
  */
 function writeOfflineQueue(items: QueuedMutation[]): void {
-  if (typeof localStorage === "undefined")
-    throw new Error("Offline changes cannot be saved in this browser.");
+  if (!hasLocalStorage()) throw new Error("Offline changes cannot be saved in this browser.");
   localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
   dispatchQueueChange();
 }
@@ -302,7 +265,7 @@ function getPendingSyncCount(): number {
 
 // Last known application state, or null on a first run / after storage was cleared.
 function readCachedState(): AppState | null {
-  if (typeof localStorage === "undefined") return null;
+  if (!hasLocalStorage()) return null;
   const stored = localStorage.getItem(STATE_KEY);
   if (!stored) return null;
   return JSON.parse(stored) as AppState;
@@ -316,7 +279,7 @@ function readCachedState(): AppState | null {
  * can show, rather than letting `undefined` ids reach a query.
  */
 function readCachedUser(): CachedAuthUser | null {
-  if (typeof localStorage === "undefined") return null;
+  if (!hasLocalStorage()) return null;
   const stored = localStorage.getItem(CACHED_USER_KEY);
   if (!stored) return null;
   const parsed: unknown = JSON.parse(stored);
@@ -339,7 +302,7 @@ function readCachedUser(): CachedAuthUser | null {
 
 // Persists the minimal profile used to recognise a returning offline session.
 function writeCachedUser(user: StaffUser): void {
-  if (typeof localStorage === "undefined") return;
+  if (!hasLocalStorage()) return;
   localStorage.setItem(CACHED_USER_KEY, JSON.stringify(toCachedAuthUser(user)));
 }
 
@@ -360,7 +323,7 @@ function toCachedAuthUser(user: StaffUser): CachedAuthUser {
  * here as a security change.
  */
 function writeCachedCredentials(user: StaffUser, password: string): void {
-  if (typeof localStorage === "undefined") return;
+  if (!hasLocalStorage()) return;
   localStorage.setItem(
     CACHED_CREDENTIALS_KEY,
     JSON.stringify({
@@ -374,7 +337,7 @@ function writeCachedCredentials(user: StaffUser, password: string): void {
 
 // Persists the snapshot the UI renders from when the network is unavailable.
 function writeCachedState(state: AppState): void {
-  if (typeof localStorage !== "undefined") localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  if (hasLocalStorage()) localStorage.setItem(STATE_KEY, JSON.stringify(state));
 }
 
 /**
@@ -404,7 +367,7 @@ function getInitialCache(): { state: AppState; cached: boolean } {
     name: cachedUser.name,
     role: cachedUser.role === "admin" ? "admin" : "receptionist",
   };
-  const timestamp = new Date().toISOString();
+  const timestamp = nowIso();
   const restored = {
     ...state,
     users: state.users.map((candidate) =>
@@ -439,7 +402,7 @@ function cachedActor(admin = false): StaffUser {
     throw new Error("Your session has expired. Please sign in again.");
   if (admin && user.role !== "admin")
     throw new Error("Only administrators can perform this action.");
-  const nextActivity = new Date().toISOString();
+  const nextActivity = nowIso();
   if (state.session) state.session.lastActivityAt = nextActivity;
   activityUserId = user.id;
   lastActivityAt = nextActivity;
@@ -506,7 +469,7 @@ function applyQueuedMutation(state: AppState, mutation: QueuedMutation): AppStat
   const visitors = [...state.visitors];
   const logs = [...state.logs];
   const addLog = (row: QueueLog) => {
-    const mapped = mapLog(row);
+    const mapped = mapActivityRow(row);
     const index = logs.findIndex((log) => log.id === mapped.id);
     if (index >= 0) logs[index] = mapped;
     else logs.unshift(mapped);
@@ -515,7 +478,7 @@ function applyQueuedMutation(state: AppState, mutation: QueuedMutation): AppStat
   if (mutation.type === "INSERT_ACTIVITY_LOG") {
     addLog(mutation.payload.log);
   } else if (mutation.type === "REGISTER_VISITOR") {
-    const mapped = mapVisitor(mutation.payload.visitor);
+    const mapped = mapVisitorRow(mutation.payload.visitor);
     if (!visitors.some((visitor) => visitor.id === mapped.id)) visitors.unshift(mapped);
     addLog(mutation.payload.log);
   } else if (mutation.type === "TIMEOUT_VISITOR") {
@@ -766,85 +729,7 @@ function failOnError(error: { message: string } | null, operation: string): void
  * fragment avoids colliding with ids created on another device.
  */
 function recordId(prefix: "VIS" | "LOG"): string {
-  return `${prefix}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`;
-}
-
-/**
- * Maps a `profiles` row to a `StaffUser`. `password` is always empty — the browser never
- * receives password material from the database (only the local bcrypt hash for offline
- * sign-in, handled separately).
- */
-function mapProfile(row: ProfileRow): StaffUser {
-  return {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    username: row.username,
-    password: "",
-    role: row.role === "admin" ? "admin" : "receptionist",
-    status: row.status,
-    createdAt: row.created_at,
-    ...(row.last_login_at ? { lastLoginAt: row.last_login_at } : {}),
-  };
-}
-
-// Maps a `visitors` row to the app's camelCase `Visitor`, defaulting `registeredBy`.
-function mapVisitor(row: VisitorRow): Visitor {
-  return {
-    id: row.id,
-    fullName: row.full_name,
-    contact: row.contact,
-    purpose: row.purpose,
-    host: row.host,
-    timeIn: row.time_in,
-    timeOut: row.time_out,
-    archived: row.archived,
-    ...(row.archived_at ? { archivedAt: row.archived_at } : {}),
-    registeredBy: row.registered_by ?? "system",
-  };
-}
-
-/**
- * Defensively parses an audit row's `changes` jsonb into the app's typed diff array.
- * Unknown shapes are dropped rather than trusted, so a hand-edited database cannot crash
- * the log screen.
- */
-function mapChanges(value: unknown): ActivityLog["changes"] {
-  if (!Array.isArray(value)) return undefined;
-  return value.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const change = item as Record<string, unknown>;
-    if (typeof change["field"] !== "string") return [];
-    return [
-      {
-        field: change["field"],
-        oldValue: String(change["oldValue"] ?? ""),
-        newValue: String(change["newValue"] ?? ""),
-      },
-    ];
-  });
-}
-
-/**
- * Maps an `activity_logs` row, rejecting any action that is not in the `LogAction`
- * allow-list — the guard that keeps the union honest at runtime.
- */
-function mapLog(row: ActivityRow): ActivityLog {
-  if (!actions.has(row.action as LogAction)) {
-    throw new Error(`Activity log ${row.id} has an unsupported action: ${row.action}`);
-  }
-  const changes = mapChanges(row.changes);
-  return {
-    id: row.id,
-    timestamp: row.timestamp,
-    userId: row.user_id ?? "system",
-    userName: row.user_name,
-    action: row.action as LogAction,
-    ...(row.record_id ? { recordId: row.record_id } : {}),
-    ...(row.details ? { details: row.details } : {}),
-    ...(row.reason ? { reason: row.reason } : {}),
-    ...(changes ? { changes } : {}),
-  };
+  return `${prefix}-${newUuid().replaceAll("-", "").slice(0, 16).toUpperCase()}`;
 }
 
 // Throws the first visitor-form validation message, so the service is safe to call
@@ -882,14 +767,11 @@ async function getActor(admin = false): Promise<StaffUser> {
 
   const { data, error } = await db.from("profiles").select("*").eq("id", authUser.id).single();
   failOnError(error, "Could not load your staff profile");
-  const user = mapProfile(data as ProfileRow);
+  const user = mapProfileRow(data as ProfileRow);
   if (user.status !== "active")
     throw new Error("This account is deactivated. Contact your administrator.");
-  if (activityUserId !== user.id || !lastActivityAt) {
-    activityUserId = user.id;
-    lastActivityAt = new Date().toISOString();
-  }
-  if (sessionRemaining(lastActivityAt, Date.now()) <= 0) {
+  const activeSince = trackActivity(user);
+  if (sessionRemaining(activeSince, Date.now()) <= 0) {
     await db.auth.signOut();
     activityUserId = null;
     lastActivityAt = null;
@@ -907,7 +789,7 @@ async function writeLog(
 ): Promise<void> {
   const { error } = await db.from("activity_logs").insert({
     id: recordId("LOG"),
-    timestamp: new Date().toISOString(),
+    timestamp: nowIso(),
     user_id: user.id,
     user_name: user.name,
     action,
@@ -929,7 +811,7 @@ async function loadState(): Promise<AppState> {
   if (!authUser) {
     activityUserId = null;
     lastActivityAt = null;
-    if (typeof localStorage !== "undefined") localStorage.removeItem(CACHED_USER_KEY);
+    if (hasLocalStorage()) localStorage.removeItem(CACHED_USER_KEY);
     const cached = readCachedState();
     if (!cached) return emptyState();
     const signedOutState = { ...cached, session: null };
@@ -946,7 +828,7 @@ async function loadState(): Promise<AppState> {
   failOnError(visitorsResult.error, "Could not load visitor records");
   failOnError(logsResult.error, "Could not load activity logs");
 
-  const users = (profilesResult.data ?? []).map((row) => mapProfile(row as ProfileRow));
+  const users = (profilesResult.data ?? []).map((row) => mapProfileRow(row as ProfileRow));
   const currentUser = users.find((user) => user.id === authUser.id);
   if (!currentUser || currentUser.status !== "active") {
     await db.auth.signOut();
@@ -954,18 +836,15 @@ async function loadState(): Promise<AppState> {
     lastActivityAt = null;
     return emptyState();
   }
-  if (activityUserId !== currentUser.id || !lastActivityAt) {
-    activityUserId = currentUser.id;
-    lastActivityAt = new Date().toISOString();
-  }
+  const activeSince = trackActivity(currentUser);
   const state: AppState = {
     users,
-    visitors: (visitorsResult.data ?? []).map((row) => mapVisitor(row as VisitorRow)),
-    logs: (logsResult.data ?? []).map((row) => mapLog(row as ActivityRow)),
+    visitors: (visitorsResult.data ?? []).map((row) => mapVisitorRow(row as VisitorRow)),
+    logs: (logsResult.data ?? []).map((row) => mapActivityRow(row as ActivityRow)),
     session: {
       userId: currentUser.id,
-      startedAt: sessionData.session?.user.last_sign_in_at ?? new Date().toISOString(),
-      lastActivityAt,
+      startedAt: sessionData.session?.user.last_sign_in_at ?? nowIso(),
+      lastActivityAt: activeSince,
     },
     seq: { visitor: 0, log: 0, user: users.length },
   };
@@ -1034,7 +913,7 @@ function createRegisterMutation(
     archived_at: null,
   };
   return {
-    id: crypto.randomUUID(),
+    id: newUuid(),
     type: "REGISTER_VISITOR",
     timestamp,
     clientTempId: id,
@@ -1059,7 +938,7 @@ function createTimeoutMutation(
   timestamp: string,
 ): Extract<QueuedMutation, { type: "TIMEOUT_VISITOR" }> {
   return {
-    id: crypto.randomUUID(),
+    id: newUuid(),
     type: "TIMEOUT_VISITOR",
     timestamp,
     payload: {
@@ -1096,7 +975,7 @@ function createEditMutation(
     }));
   const details = `${changes.map((change) => `${change.field}: "${change.oldValue}" → "${change.newValue}"`).join("; ") || "No field changes"}. Reason: ${reason.trim()}`;
   return {
-    id: crypto.randomUUID(),
+    id: newUuid(),
     type: "EDIT_VISITOR",
     timestamp,
     payload: {
@@ -1131,7 +1010,7 @@ function createArchiveMutation(
     throw new Error("Only checked-out active records can be archived.");
   const archivedAt = type === "ARCHIVE_VISITOR" ? timestamp : null;
   return {
-    id: crypto.randomUUID(),
+    id: newUuid(),
     type,
     timestamp,
     payload: {
@@ -1168,9 +1047,8 @@ async function fetchVisitor(id: string): Promise<VisitorRow> {
  * cached at all — see `writeCachedCredentials()`.
  */
 function offlineLogin(username: string, password: string): { state: AppState; result: AuthResult } {
-  const cachedState = readCachedState() ?? emptyState();
-  const rawCredentials =
-    typeof localStorage === "undefined" ? null : localStorage.getItem(CACHED_CREDENTIALS_KEY);
+  const cachedState = currentCachedState();
+  const rawCredentials = !hasLocalStorage() ? null : localStorage.getItem(CACHED_CREDENTIALS_KEY);
   if (!rawCredentials)
     return {
       state: cachedState,
@@ -1202,7 +1080,7 @@ function offlineLogin(username: string, password: string): { state: AppState; re
     };
   }
 
-  const timestamp = new Date().toISOString();
+  const timestamp = nowIso();
   const state: AppState = {
     ...cachedState,
     session: { userId: user.id, startedAt: timestamp, lastActivityAt: timestamp },
@@ -1211,7 +1089,7 @@ function offlineLogin(username: string, password: string): { state: AppState; re
   writeCachedState(state);
   const log = queueLog(toQueueActor(user), timestamp, "Login", user.id, "Signed in offline");
   const mutation: QueuedMutation = {
-    id: crypto.randomUUID(),
+    id: newUuid(),
     type: "INSERT_ACTIVITY_LOG",
     timestamp,
     payload: { log },
@@ -1234,6 +1112,262 @@ function offlineLogin(username: string, password: string): { state: AppState; re
  * `login` is the exception: it returns `{ state, result }` and reports bad credentials as a
  * normal `AuthResult` failure rather than an exception, because that is a routine outcome.
  */
+/**
+ * Supabase Auth identifies users by email, but the front desk types a bare
+ * username ("msantos"). Accounts are provisioned as
+ * "<username>@guestflow.local", so a username without "@" is expanded here;
+ * anything containing "@" is treated as a real email address.
+ */
+function toAuthEmail(identifier: string): string {
+  return identifier.includes("@") ? identifier : `${identifier.toLowerCase()}@guestflow.local`;
+}
+
+// GoTrue answers 400/401 when the credentials themselves are wrong. That is a
+// rejected sign-in, not a connectivity problem, so it must never fall back to
+// the offline path.
+function isCredentialRejection(status: number | undefined): boolean {
+  return status === 400 || status === 401;
+}
+
+const INVALID_CREDENTIALS = "Invalid username or password. Please try again.";
+
+// Any failed sign-in returns whatever the UI was already showing, never a blank
+// screen, so a typo does not throw away the cached records.
+function rejectedSignIn(): { state: AppState; result: AuthResult } {
+  return {
+    state: currentCachedState(),
+    result: { ok: false, error: INVALID_CREDENTIALS },
+  };
+}
+
+/**
+ * Merges the freshly loaded profile into the cached state and starts a session.
+ * Written before the follow-up network calls so a connection that drops right
+ * after the password was accepted still leaves the user signed in locally.
+ */
+function stateAfterSignIn(user: StaffUser, cached: AppState, startedAt: string): AppState {
+  return {
+    ...cached,
+    users: [...cached.users.filter((candidate) => candidate.id !== user.id), user],
+    session: { userId: user.id, startedAt, lastActivityAt: startedAt },
+  };
+}
+
+// Loads the signed-in user's profile row; split out to keep `signInOnline()` flat.
+async function loadProfileFor(userId: string): Promise<StaffUser> {
+  const { data, error } = await withTimeout(
+    db.from("profiles").select("*").eq("id", userId).single(),
+    "The connection timed out while loading your staff profile.",
+  );
+  failOnError(error, "Could not load your staff profile");
+  return mapProfileRow(data as ProfileRow);
+}
+
+/**
+ * Writes the "Login" audit row. If the network drops between authenticating and
+ * logging, the row is queued instead so the audit trail never loses the event.
+ */
+async function recordLoginActivity(user: StaffUser): Promise<void> {
+  try {
+    await withTimeout(writeLog(user, "Login"), "The connection timed out while recording sign-in.");
+  } catch (logError) {
+    if (!isConnectivityError(logError)) throw logError;
+    const timestamp = nowIso();
+    appendOfflineMutation({
+      id: newUuid(),
+      type: "INSERT_ACTIVITY_LOG",
+      timestamp,
+      payload: {
+        log: queueLog(toQueueActor(user), timestamp, "Login", user.id, "Signed in"),
+      },
+    });
+  }
+}
+
+/**
+ * Online sign-in: Supabase Auth → profile → cached session.
+ *
+ * Connectivity failures (timeout, dropped request, offline) hand over to
+ * `offlineLogin()` so the front desk keeps working; a wrong password or an
+ * unexpected server error is reported back to the user instead.
+ */
+async function signInOnline(
+  username: string,
+  password: string,
+): Promise<{ state: AppState; result: AuthResult }> {
+  const email = toAuthEmail(username.trim());
+  let signIn: Awaited<ReturnType<typeof db.auth.signInWithPassword>>;
+  try {
+    signIn = await withTimeout(
+      db.auth.signInWithPassword({ email, password }),
+      "The connection timed out while signing in.",
+    );
+  } catch (error) {
+    if (isConnectivityError(error)) return offlineLogin(username, password);
+    throw error;
+  }
+
+  const { data, error } = signIn;
+  if (error) {
+    if (!isCredentialRejection(error.status)) {
+      if (isConnectivityError(error)) return offlineLogin(username, password);
+      throw new Error(`Could not sign in: ${error.message}`);
+    }
+    return rejectedSignIn();
+  }
+  if (!data.user) return rejectedSignIn();
+
+  try {
+    const user = await loadProfileFor(data.user.id);
+    if (user.status !== "active") {
+      await db.auth.signOut();
+      return {
+        state: emptyState(),
+        result: {
+          ok: false,
+          error: "This account is deactivated. Contact your administrator.",
+        },
+      };
+    }
+
+    activityUserId = user.id;
+    lastActivityAt = nowIso();
+    writeCachedCredentials(user, password);
+    writeCachedUser(user);
+    const signedInState = stateAfterSignIn(user, currentCachedState(), lastActivityAt);
+    writeCachedState(signedInState);
+    await recordLoginActivity(user);
+
+    try {
+      return { state: await loadState(), result: { ok: true, user } };
+    } catch (loadError) {
+      if (!isConnectivityError(loadError)) throw loadError;
+      return { state: readCachedState() ?? signedInState, result: { ok: true, user } };
+    }
+  } catch (error) {
+    if (isConnectivityError(error)) return offlineLogin(username, password);
+    await db.auth.signOut();
+    throw error;
+  }
+}
+
+/**
+ * Archives or restores a batch of visitors, using the same online/offline split
+ * as the other visitor writes. An empty batch is a no-op, and a restore that
+ * finds nothing archived simply returns.
+ */
+function changeArchivedState(ids: string[], archived: boolean) {
+  const timestamp = nowIso();
+  return mutateVisitorWrite(
+    () => setArchivedOnline(ids, archived),
+    () => ({
+      mutation: createArchiveMutation(
+        cachedActor(true),
+        ids,
+        timestamp,
+        archived ? "ARCHIVE_VISITOR" : "RESTORE_VISITOR",
+      ),
+      result: undefined,
+    }),
+  );
+}
+
+/** Falls back to the cached snapshot for network failures only. */
+function cacheIfConnectivityFailure(error: unknown): AppState {
+  const cached = readCachedState();
+  if (cached && isConnectivityError(error)) return cached;
+  throw error;
+}
+
+/**
+ * Refreshes the "who is active, and since when" stamp, which `getActor()` and
+ * `loadState()` both rely on to enforce the idle timeout. Returns the stamp so
+ * callers can check expiry without re-reading the module-scope value.
+ */
+function trackActivity(user: StaffUser): string {
+  if (activityUserId !== user.id || lastActivityAt === null) {
+    activityUserId = user.id;
+    lastActivityAt = nowIso();
+  }
+  return lastActivityAt;
+}
+
+/**
+ * Archive/restore share every guard rail, so they share one implementation:
+ * load the rows, verify they are in the expected state, update them, then write
+ * one audit row per record.
+ */
+async function setArchivedOnline(ids: string[], archived: boolean): Promise<void> {
+  if (ids.length === 0) return;
+
+  const loadQuery = archived
+    ? db.from("visitors").select("*").in("id", ids)
+    : db.from("visitors").select("*").in("id", ids).eq("archived", true);
+  const { data: rows, error: loadError } = await loadQuery;
+  failOnError(
+    loadError,
+    archived ? "Could not load records to archive" : "Could not load records to restore",
+  );
+
+  const records = (rows ?? []) as VisitorRow[];
+  if (archived) {
+    const everyRecordCheckedOut = records.every((row) => row.time_out && !row.archived);
+    if (records.length !== ids.length || !everyRecordCheckedOut) {
+      throw new Error("Only checked-out active records can be archived.");
+    }
+  } else if (records.length === 0) {
+    return;
+  }
+
+  const changedAt = nowIso();
+  const targetIds = archived ? ids : records.map((row) => row.id);
+  const update = archived
+    ? db
+        .from("visitors")
+        .update({ archived: true, archived_at: changedAt })
+        .in("id", targetIds)
+        .eq("archived", false)
+        .not("time_out", "is", null)
+        .select("*")
+    : db
+        .from("visitors")
+        .update({ archived: false, archived_at: null })
+        .in("id", targetIds)
+        .eq("archived", true)
+        .select("*");
+
+  const { data: updated, error } = await update;
+  failOnError(
+    error,
+    archived ? "Could not archive visitor records" : "Could not restore visitor records",
+  );
+
+  const expected = archived ? ids.length : records.length;
+  if ((updated ?? []).length !== expected) {
+    throw new Error(
+      archived
+        ? "Some records changed before they could be archived. Refresh and retry."
+        : "Some records changed before they could be restored. Refresh and retry.",
+    );
+  }
+
+  const actor = await getActor(true);
+  await insertQueueLogs(
+    records.map((row) =>
+      queueLog(
+        actor,
+        changedAt,
+        archived ? "Archived record" : "Restored record",
+        row.id,
+        row.full_name,
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Public surface
+// ---------------------------------------------------------------------------
 export const officeService = {
   getInitialCache,
   load: async () => {
@@ -1249,124 +1383,31 @@ export const officeService = {
     try {
       if (getPendingSyncCount() > 0) await syncOfflineQueue();
     } catch (error) {
-      const cached = readCachedState();
-      if (cached && isConnectivityError(error)) return cached;
-      throw error;
+      return cacheIfConnectivityFailure(error);
     }
     try {
       return await enqueue(() =>
         withTimeout(loadState(), "The connection timed out while loading office records."),
       );
     } catch (error) {
-      const cached = readCachedState();
-      if (cached && isConnectivityError(error)) return cached;
-      throw error;
+      return cacheIfConnectivityFailure(error);
     }
   },
   getPendingSyncCount,
   syncOfflineQueue,
 
   login: (username: string, password: string): Promise<{ state: AppState; result: AuthResult }> =>
-    enqueue(async () => {
-      if (!isBrowserOnline()) return offlineLogin(username, password);
-      const identifier = username.trim();
-      const email = identifier.includes("@")
-        ? identifier
-        : `${identifier.toLowerCase()}@guestflow.local`;
-      let signIn: Awaited<ReturnType<typeof db.auth.signInWithPassword>>;
-      try {
-        signIn = await withTimeout(
-          db.auth.signInWithPassword({ email, password }),
-          "The connection timed out while signing in.",
-        );
-      } catch (error) {
-        if (isConnectivityError(error)) return offlineLogin(username, password);
-        throw error;
-      }
-      const { data, error } = signIn;
-      if (error) {
-        if (error.status !== 400 && error.status !== 401) {
-          if (isConnectivityError(error)) return offlineLogin(username, password);
-          throw new Error(`Could not sign in: ${error.message}`);
-        }
-        return {
-          state: readCachedState() ?? emptyState(),
-          result: { ok: false, error: "Invalid username or password. Please try again." },
-        };
-      }
-      if (!data.user) {
-        return {
-          state: readCachedState() ?? emptyState(),
-          result: { ok: false, error: "Invalid username or password. Please try again." } as const,
-        };
-      }
-
-      try {
-        const { data: profile, error: profileError } = await withTimeout(
-          db.from("profiles").select("*").eq("id", data.user.id).single(),
-          "The connection timed out while loading your staff profile.",
-        );
-        failOnError(profileError, "Could not load your staff profile");
-        const user = mapProfile(profile as ProfileRow);
-        if (user.status !== "active") {
-          await db.auth.signOut();
-          return {
-            state: emptyState(),
-            result: {
-              ok: false,
-              error: "This account is deactivated. Contact your administrator.",
-            } as const,
-          };
-        }
-        activityUserId = user.id;
-        lastActivityAt = new Date().toISOString();
-        writeCachedCredentials(user, password);
-        writeCachedUser(user);
-        const cached = readCachedState() ?? emptyState();
-        const signedInState: AppState = {
-          ...cached,
-          users: [...cached.users.filter((candidate) => candidate.id !== user.id), user],
-          session: { userId: user.id, startedAt: lastActivityAt, lastActivityAt },
-        };
-        writeCachedState(signedInState);
-        try {
-          await withTimeout(
-            writeLog(user, "Login"),
-            "The connection timed out while recording sign-in.",
-          );
-        } catch (logError) {
-          if (!isConnectivityError(logError)) throw logError;
-          const timestamp = new Date().toISOString();
-          const mutation: QueuedMutation = {
-            id: crypto.randomUUID(),
-            type: "INSERT_ACTIVITY_LOG",
-            timestamp,
-            payload: {
-              log: queueLog(toQueueActor(user), timestamp, "Login", user.id, "Signed in"),
-            },
-          };
-          appendOfflineMutation(mutation);
-        }
-        try {
-          return { state: await loadState(), result: { ok: true, user } as const };
-        } catch (loadError) {
-          if (!isConnectivityError(loadError)) throw loadError;
-          return { state: readCachedState() ?? signedInState, result: { ok: true, user } as const };
-        }
-      } catch (error) {
-        if (isConnectivityError(error)) return offlineLogin(username, password);
-        await db.auth.signOut();
-        throw error;
-      }
-    }),
+    enqueue(async () =>
+      isBrowserOnline() ? signInOnline(username, password) : offlineLogin(username, password),
+    ),
 
   logout: (expired = false) => {
     if (!isBrowserOnline()) {
       return enqueue(async () => {
-        let state = readCachedState() ?? emptyState();
+        let state = currentCachedState();
         const user = state.users.find((candidate) => candidate.id === state.session?.userId);
         if (user) {
-          const timestamp = new Date().toISOString();
+          const timestamp = nowIso();
           const actor = toQueueActor(user);
           const actionsToLog: Array<{ action: LogAction; details: string }> = expired
             ? [
@@ -1376,7 +1417,7 @@ export const officeService = {
             : [{ action: "Logout", details: "Signed out offline" }];
           for (const entry of actionsToLog) {
             const mutation: QueuedMutation = {
-              id: crypto.randomUUID(),
+              id: newUuid(),
               type: "INSERT_ACTIVITY_LOG",
               timestamp,
               payload: {
@@ -1388,7 +1429,7 @@ export const officeService = {
         }
         const next = { ...state, session: null };
         writeCachedState(next);
-        if (typeof localStorage !== "undefined") localStorage.removeItem(CACHED_USER_KEY);
+        if (hasLocalStorage()) localStorage.removeItem(CACHED_USER_KEY);
         const { error } = await db.auth.signOut({ scope: "local" });
         failOnError(error, "Could not sign out");
         activityUserId = null;
@@ -1412,7 +1453,7 @@ export const officeService = {
       failOnError(error, "Could not sign out");
       activityUserId = null;
       lastActivityAt = null;
-      if (typeof localStorage !== "undefined") localStorage.removeItem(CACHED_USER_KEY);
+      if (hasLocalStorage()) localStorage.removeItem(CACHED_USER_KEY);
     });
   },
 
@@ -1427,13 +1468,13 @@ export const officeService = {
     }
     return mutate(async () => {
       const user = await getActor();
-      lastActivityAt = new Date().toISOString();
+      lastActivityAt = nowIso();
       activityUserId = user.id;
     });
   },
 
   registerVisitor: (input: VisitorFields) => {
-    const timestamp = new Date().toISOString();
+    const timestamp = nowIso();
     const id = recordId("VIS");
     return mutateVisitorWrite(
       async () => {
@@ -1454,19 +1495,19 @@ export const officeService = {
           recordId: id,
           details: `${visitor.full_name} → ${visitor.host}`,
         });
-        return mapVisitor(visitor);
+        return mapVisitorRow(visitor);
       },
       () => {
         const user = cachedActor();
         validateVisitorFields(input);
         const mutation = createRegisterMutation(user, input, timestamp, id);
-        return { mutation, result: mapVisitor(mutation.payload.visitor) };
+        return { mutation, result: mapVisitorRow(mutation.payload.visitor) };
       },
     );
   },
 
   checkOut: (id: string) => {
-    const timestamp = new Date().toISOString();
+    const timestamp = nowIso();
     return mutateVisitorWrite(
       async () => {
         const user = await getActor();
@@ -1480,7 +1521,7 @@ export const officeService = {
           .maybeSingle();
         failOnError(error, "Could not check out visitor");
         if (!data) throw new Error("This visitor is no longer inside. Refresh the list and retry.");
-        const visitor = mapVisitor(data as VisitorRow);
+        const visitor = mapVisitorRow(data as VisitorRow);
         await writeLog(user, "Checked-out visitor", { recordId: id, details: visitor.fullName });
       },
       () => {
@@ -1496,7 +1537,7 @@ export const officeService = {
   timeOutVisitor: (id: string) => officeService.checkOut(id),
 
   editVisitor: (id: string, input: VisitorFields, reason: string) => {
-    const timestamp = new Date().toISOString();
+    const timestamp = nowIso();
     return mutateVisitorWrite(
       async () => {
         const user = await getActor(true);
@@ -1527,93 +1568,11 @@ export const officeService = {
     );
   },
 
-  archiveVisitors: (ids: string[]) => {
-    const timestamp = new Date().toISOString();
-    return mutateVisitorWrite(
-      async () => {
-        const user = await getActor(true);
-        if (ids.length === 0) return;
-        const { data: rows, error: loadError } = await db
-          .from("visitors")
-          .select("*")
-          .in("id", ids);
-        failOnError(loadError, "Could not load records to archive");
-        const visitors = (rows ?? []) as VisitorRow[];
-        if (
-          visitors.length !== ids.length ||
-          visitors.some((row) => !row.time_out || row.archived)
-        ) {
-          throw new Error("Only checked-out active records can be archived.");
-        }
-        const archivedAt = new Date().toISOString();
-        const { data: updated, error } = await db
-          .from("visitors")
-          .update({ archived: true, archived_at: archivedAt })
-          .in("id", ids)
-          .eq("archived", false)
-          .not("time_out", "is", null)
-          .select("*");
-        failOnError(error, "Could not archive visitor records");
-        if ((updated ?? []).length !== ids.length)
-          throw new Error("Some records changed before they could be archived. Refresh and retry.");
-        const logs = visitors.map((row) =>
-          queueLog(user, archivedAt, "Archived record", row.id, row.full_name),
-        );
-        await insertQueueLogs(logs);
-      },
-      () => {
-        const user = cachedActor(true);
-        return {
-          mutation: createArchiveMutation(user, ids, timestamp, "ARCHIVE_VISITOR"),
-          result: undefined,
-        };
-      },
-    );
-  },
+  archiveVisitors: (ids: string[]) => changeArchivedState(ids, true),
 
   archiveVisitor: (id: string) => officeService.archiveVisitors([id]),
 
-  restoreVisitors: (ids: string[]) => {
-    const timestamp = new Date().toISOString();
-    return mutateVisitorWrite(
-      async () => {
-        const user = await getActor(true);
-        if (ids.length === 0) return;
-        const { data: rows, error: loadError } = await db
-          .from("visitors")
-          .select("*")
-          .in("id", ids)
-          .eq("archived", true);
-        failOnError(loadError, "Could not load records to restore");
-        const visitors = (rows ?? []) as VisitorRow[];
-        if (!visitors.length) return;
-        const restoredAt = new Date().toISOString();
-        const { data: updated, error } = await db
-          .from("visitors")
-          .update({ archived: false, archived_at: null })
-          .in(
-            "id",
-            visitors.map((row) => row.id),
-          )
-          .eq("archived", true)
-          .select("id");
-        failOnError(error, "Could not restore visitor records");
-        if ((updated ?? []).length !== visitors.length)
-          throw new Error("Some records changed before they could be restored. Refresh and retry.");
-        const logs = visitors.map((row) =>
-          queueLog(user, restoredAt, "Restored record", row.id, row.full_name),
-        );
-        await insertQueueLogs(logs);
-      },
-      () => {
-        const user = cachedActor(true);
-        return {
-          mutation: createArchiveMutation(user, ids, timestamp, "RESTORE_VISITOR"),
-          result: undefined,
-        };
-      },
-    );
-  },
+  restoreVisitors: (ids: string[]) => changeArchivedState(ids, false),
 
   restoreVisitor: (id: string) => officeService.restoreVisitors([id]),
 
@@ -1679,7 +1638,7 @@ export const officeService = {
         .eq("id", id)
         .single();
       failOnError(loadError, "Could not load staff account");
-      const user = mapProfile(data as ProfileRow);
+      const user = mapProfileRow(data as ProfileRow);
       const { error } = await db.from("profiles").update({ status }).eq("id", id);
       failOnError(error, "Could not update staff status");
       await writeLog(admin, status === "active" ? "Activated staff" : "Deactivated staff", {

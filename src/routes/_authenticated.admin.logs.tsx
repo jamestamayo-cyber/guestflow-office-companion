@@ -73,9 +73,9 @@ function ActivityLogs() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All users</SelectItem>
-              {state.users.map((u) => (
-                <SelectItem key={u.id} value={u.id}>
-                  {u.name}
+              {state.users.map((staffUser) => (
+                <SelectItem key={staffUser.id} value={staffUser.id}>
+                  {staffUser.name}
                 </SelectItem>
               ))}
             </SelectContent>

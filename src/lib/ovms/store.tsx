@@ -132,7 +132,9 @@ export function OvmsProvider({ children }: { children: ReactNode }) {
       state,
       sessionExpired,
       currentUser:
-        state.users.find((u) => u.id === state.session?.userId && u.status === "active") ?? null,
+        state.users.find(
+          (candidate) => candidate.id === state.session?.userId && candidate.status === "active",
+        ) ?? null,
       login: async (username, password) => {
         const result = await run(() => officeService.login(username, password));
         if (result.ok) {

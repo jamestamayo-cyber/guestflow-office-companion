@@ -19,17 +19,15 @@ export function digitsOnly(value: string) {
   return value.replace(/\D/g, "");
 }
 
-/** Converts +63 / 63 prefixes to the local 09XXXXXXXXX form. */
-
 /**
  * Normalises +63…/63… numbers to the local 09XXXXXXXXX form, which is the form the app
  * stores and compares. The length test on the branch prevents mangling an 11-digit local
  * number that merely happens to start with 63.
  */
 export function toLocalPhone(value: string) {
-  const d = digitsOnly(value);
-  if (d.startsWith("63") && d.length === 12) return `0${d.slice(2)}`;
-  return d;
+  const digits = digitsOnly(value);
+  if (digits.startsWith("63") && digits.length === 12) return `0${digits.slice(2)}`;
+  return digits;
 }
 
 /**
@@ -38,21 +36,19 @@ export function toLocalPhone(value: string) {
  * showing a broken grouping.
  */
 export function formatPhone(value: string) {
-  const d = toLocalPhone(value);
-  if (d.length !== 11) return value;
-  return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  const digits = toLocalPhone(value);
+  if (digits.length !== 11) return value;
+  return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
 }
-
-/** Shows only the network prefix and the last 3 digits, e.g. "0917 •••• 567". */
 
 /**
  * Masks a number as "0917 •••• 567": enough to recognise a visitor, not enough to call
  * them. Numbers too short to mask sensibly return bullets only, so nothing leaks.
  */
 export function maskContact(value: string) {
-  const d = toLocalPhone(value);
-  if (d.length < 7) return "••••••";
-  return `${d.slice(0, 4)} •••• ${d.slice(-3)}`;
+  const digits = toLocalPhone(value);
+  if (digits.length < 7) return "••••••";
+  return `${digits.slice(0, 4)} •••• ${digits.slice(-3)}`;
 }
 
 /**
@@ -60,9 +56,9 @@ export function maskContact(value: string) {
  * `Checked out` because that is the state an administrator needs to see. One stored truth
  * (`timeOut`, `archived`), one derived label — they cannot disagree.
  */
-export function visitorStatus(v: Visitor): VisitorStatus {
-  if (v.archived) return "Archived";
-  return v.timeOut ? "Checked out" : "Inside";
+export function visitorStatus(visitor: Visitor): VisitorStatus {
+  if (visitor.archived) return "Archived";
+  return visitor.timeOut ? "Checked out" : "Inside";
 }
 
 // Date/time renderings used across the app. These read the device's timezone (the data is
@@ -91,7 +87,7 @@ export function initials(name: string) {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
+    .map((part) => part[0]?.toUpperCase())
     .join("");
 }
 

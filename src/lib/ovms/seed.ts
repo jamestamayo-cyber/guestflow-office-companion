@@ -378,32 +378,35 @@ export function createSeed(now = new Date()): AppState {
       });
   });
   // Complete the history for every earlier record, without duplicating existing events.
-  visitors.forEach((v) => {
-    const user = users.find((u) => u.id === v.registeredBy);
-    if (!user) return;
-    if (!raw.some((l) => l.recordId === v.id && l.action === "Registered visitor"))
+  visitors.forEach((visitor) => {
+    const registrant = users.find((candidate) => candidate.id === visitor.registeredBy);
+    if (!registrant) return;
+    const alreadyLogged = (action: ActivityLog["action"]) =>
+      raw.some((entry) => entry.recordId === visitor.id && entry.action === action);
+
+    if (!alreadyLogged("Registered visitor"))
       raw.push({
-        timestamp: v.timeIn,
-        userId: user.id,
-        userName: user.name,
+        timestamp: visitor.timeIn,
+        userId: registrant.id,
+        userName: registrant.name,
         action: "Registered visitor",
-        recordId: v.id,
-        details: `${v.fullName} → ${v.host}`,
+        recordId: visitor.id,
+        details: `${visitor.fullName} → ${visitor.host}`,
       });
-    if (v.timeOut && !raw.some((l) => l.recordId === v.id && l.action === "Checked-out visitor"))
+    if (visitor.timeOut && !alreadyLogged("Checked-out visitor"))
       raw.push({
-        timestamp: v.timeOut,
-        userId: user.id,
-        userName: user.name,
+        timestamp: visitor.timeOut,
+        userId: registrant.id,
+        userName: registrant.name,
         action: "Checked-out visitor",
-        recordId: v.id,
-        details: v.fullName,
+        recordId: visitor.id,
+        details: visitor.fullName,
       });
   });
 
   const logs: ActivityLog[] = raw
-    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
-    .map((l, i) => ({ ...l, id: `LOG-${String(i + 1).padStart(5, "0")}` }))
+    .sort((left, right) => left.timestamp.localeCompare(right.timestamp))
+    .map((entry, index) => ({ ...entry, id: `LOG-${String(index + 1).padStart(5, "0")}` }))
     .reverse();
 
   return {

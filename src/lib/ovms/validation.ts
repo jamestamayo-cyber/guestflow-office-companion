@@ -9,17 +9,17 @@
  */
 import { toLocalPhone } from "./format";
 
-/** Philippine mobile numbers: 09XXXXXXXXX or +639XXXXXXXXX (spaces/dashes allowed). */
-
 /**
  * Is this a plausible Philippine mobile number? Accepts 09XXXXXXXXX and +63/63 forms, and
  * tolerates the spaces and dashes people type when reading a number off a form. Stripping
  * punctuation first keeps the pattern (and the error message) simple.
  */
 export function isValidPhone(value: string) {
-  const cleaned = value.replace(/[\s-]/g, "");
-  if (!/^(\+?63|0)9\d{9}$/.test(cleaned)) return false;
-  return toLocalPhone(cleaned).length === 11;
+  const compact = value.replace(/[\s-]/g, "");
+  if (!/^(\+?63|0)9\d{9}$/.test(compact)) return false;
+  // The pattern also accepts +63…/63…, so the local form must still end up as
+  // a complete 11-digit 09XXXXXXXXX number.
+  return toLocalPhone(compact).length === 11;
 }
 
 export interface VisitorInput {
@@ -63,17 +63,33 @@ export function validateVisitor(input: VisitorInput): VisitorErrors {
 // user, and the `test` that enforces it. Because the UI renders this same array, the
 // checklist on screen can never drift from what is actually enforced.
 export const PASSWORD_RULES = [
-  { id: "length", label: "At least 8 characters", test: (p: string) => p.length >= 8 },
-  { id: "upper", label: "One uppercase letter", test: (p: string) => /[A-Z]/.test(p) },
-  { id: "lower", label: "One lowercase letter", test: (p: string) => /[a-z]/.test(p) },
-  { id: "number", label: "One number", test: (p: string) => /\d/.test(p) },
-  { id: "symbol", label: "One symbol (e.g. ! @ # $)", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
+  {
+    id: "length",
+    label: "At least 8 characters",
+    test: (password: string) => password.length >= 8,
+  },
+  {
+    id: "upper",
+    label: "One uppercase letter",
+    test: (password: string) => /[A-Z]/.test(password),
+  },
+  {
+    id: "lower",
+    label: "One lowercase letter",
+    test: (password: string) => /[a-z]/.test(password),
+  },
+  { id: "number", label: "One number", test: (password: string) => /\d/.test(password) },
+  {
+    id: "symbol",
+    label: "One symbol (e.g. ! @ # $)",
+    test: (password: string) => /[^A-Za-z0-9]/.test(password),
+  },
 ] as const;
 
 // Aggregate gate: true only when every PASSWORD_RULES test passes. `every` short-circuits,
 // so adding a rule automatically tightens this too — there is no second list to update.
-export function isStrongPassword(p: string) {
-  return PASSWORD_RULES.every((r) => r.test(p));
+export function isStrongPassword(password: string) {
+  return PASSWORD_RULES.every((rule) => rule.test(password));
 }
 
 /**
@@ -81,6 +97,6 @@ export function isStrongPassword(p: string) {
  * letters, digits, dots or underscores. Callers must lowercase the input first — usernames
  * are always stored lowercase, so allowing mixed case would invite near-duplicate accounts.
  */
-export function isValidUsername(u: string) {
-  return /^[a-z][a-z0-9._]{2,19}$/.test(u);
+export function isValidUsername(username: string) {
+  return /^[a-z][a-z0-9._]{2,19}$/.test(username);
 }

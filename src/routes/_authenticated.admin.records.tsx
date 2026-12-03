@@ -40,10 +40,11 @@ function AdminRecords() {
   const [viewId, setViewId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
-  const find = (id: string | null) => state.visitors.find((v) => v.id === id) ?? null;
-  const viewing = find(viewId);
-  const editing = find(editId);
-  const archiving = find(archiveId);
+  const findVisitor = (id: string | null) =>
+    state.visitors.find((visitor) => visitor.id === id) ?? null;
+  const viewing = findVisitor(viewId);
+  const editing = findVisitor(editId);
+  const archiving = findVisitor(archiveId);
   const results = applyVisitorFilters(state.visitors, filters);
 
   const confirmArchive = async () => {
@@ -61,12 +62,12 @@ function AdminRecords() {
   const table = useTableData(
     results,
     [
-      { label: "Date", value: (v) => -Date.parse(v.timeIn) },
-      { label: "Name", value: (v) => v.fullName },
-      { label: "Department", value: (v) => v.host },
-      { label: "Purpose", value: (v) => v.purpose },
+      { label: "Date", value: (visitor) => -Date.parse(visitor.timeIn) },
+      { label: "Name", value: (visitor) => visitor.fullName },
+      { label: "Department", value: (visitor) => visitor.host },
+      { label: "Purpose", value: (visitor) => visitor.purpose },
     ],
-    (v) => `${v.id} ${v.fullName} ${v.host} ${v.purpose}`,
+    (visitor) => `${visitor.id} ${visitor.fullName} ${visitor.host} ${visitor.purpose}`,
   );
 
   return (
@@ -106,31 +107,33 @@ function AdminRecords() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {table.rows.map((v) => (
-                    <TableRow key={v.id} className={v.archived ? "opacity-70" : ""}>
+                  {table.rows.map((visitor) => (
+                    <TableRow key={visitor.id} className={visitor.archived ? "opacity-70" : ""}>
                       <TableCell className="pl-5">
                         <button
                           className="text-left hover:text-primary"
-                          onClick={() => setViewId(v.id)}
+                          onClick={() => setViewId(visitor.id)}
                         >
-                          <p className="font-semibold">{v.fullName}</p>
-                          <p className="font-mono text-[11px] text-muted-foreground">{v.id}</p>
+                          <p className="font-semibold">{visitor.fullName}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {visitor.id}
+                          </p>
                         </button>
                       </TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-xs">
-                        {formatPhone(v.contact)}
+                        {formatPhone(visitor.contact)}
                       </TableCell>
-                      <TableCell className="max-w-[160px] truncate">{v.purpose}</TableCell>
-                      <TableCell className="max-w-[180px] truncate">{v.host}</TableCell>
+                      <TableCell className="max-w-[160px] truncate">{visitor.purpose}</TableCell>
+                      <TableCell className="max-w-[180px] truncate">{visitor.host}</TableCell>
                       <TableCell>
-                        <p className="tabular font-medium">{fmtTime(v.timeIn)}</p>
-                        <p className="text-xs text-muted-foreground">{fmtDate(v.timeIn)}</p>
+                        <p className="tabular font-medium">{fmtTime(visitor.timeIn)}</p>
+                        <p className="text-xs text-muted-foreground">{fmtDate(visitor.timeIn)}</p>
                       </TableCell>
                       <TableCell className="tabular">
-                        {v.timeOut ? fmtTime(v.timeOut) : "—"}
+                        {visitor.timeOut ? fmtTime(visitor.timeOut) : "—"}
                       </TableCell>
                       <TableCell>
-                        <VisitorStatusBadge visitor={v} />
+                        <VisitorStatusBadge visitor={visitor} />
                       </TableCell>
                       <TableCell className="pr-5">
                         <div className="flex justify-end gap-1">
@@ -139,19 +142,22 @@ function AdminRecords() {
                             variant="ghost"
                             title="View details"
                             aria-label="View details"
-                            onClick={() => setViewId(v.id)}
+                            onClick={() => setViewId(visitor.id)}
                           >
                             <Eye />
                           </Button>
                           <Button
                             size="sm"
                             variant="soft"
-                            onClick={() => setEditId(v.id)}
-                            disabled={v.archived}
+                            onClick={() => setEditId(visitor.id)}
+                            disabled={visitor.archived}
                           >
                             <Pencil /> Edit
                           </Button>
-                          <ArchiveButton v={v} onClick={() => setArchiveId(v.id)} />
+                          <ArchiveButton
+                            visitor={visitor}
+                            onClick={() => setArchiveId(visitor.id)}
+                          />
                         </div>
                       </TableCell>
                     </TableRow>
@@ -166,11 +172,11 @@ function AdminRecords() {
       <VisitorDetailsSheet
         visitor={viewing}
         onClose={() => setViewId(null)}
-        onEdit={(v) => {
+        onEdit={(visitor) => {
           setViewId(null);
-          setEditId(v.id);
+          setEditId(visitor.id);
         }}
-        onArchive={(v) => setArchiveId(v.id)}
+        onArchive={(visitor) => setArchiveId(visitor.id)}
       />
       <EditVisitorDialog visitor={editing} onClose={() => setEditId(null)} />
       <ConfirmDialog
@@ -189,8 +195,8 @@ function AdminRecords() {
   );
 }
 
-function ArchiveButton({ v, onClick }: { v: Visitor; onClick: () => void }) {
-  if (v.archived)
+function ArchiveButton({ visitor, onClick }: { visitor: Visitor; onClick: () => void }) {
+  if (visitor.archived)
     return (
       <Button
         size="icon"
@@ -206,10 +212,10 @@ function ArchiveButton({ v, onClick }: { v: Visitor; onClick: () => void }) {
     <Button
       size="icon"
       variant="ghost"
-      title={v.timeOut ? "Archive" : "Visitor still inside"}
+      title={visitor.timeOut ? "Archive" : "Visitor still inside"}
       aria-label="Archive record"
       onClick={onClick}
-      disabled={!v.timeOut}
+      disabled={!visitor.timeOut}
     >
       <Archive />
     </Button>

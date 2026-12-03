@@ -24,7 +24,9 @@ export type AuthResult = { ok: true; user: StaffUser } | { ok: false; error: str
  * in `officeService.login()`; this function is what makes the two agree on the rules.
  */
 export function authenticate(users: StaffUser[], username: string, password: string): AuthResult {
-  const user = users.find((u) => u.username.toLowerCase() === username.trim().toLowerCase());
+  const user = users.find(
+    (candidate) => candidate.username.toLowerCase() === username.trim().toLowerCase(),
+  );
   if (!user || !compareSync(password, user.password)) {
     return { ok: false, error: "Invalid username or password. Please try again." };
   }
@@ -51,9 +53,15 @@ export const LOGIN_LOCK_MS = 60 * 1000;
  * the new counter, with `lockedUntil` set only once the limit is reached.
  */
 export function nextLoginFailure(previous: { failures: number; lockedUntil: number }, now: number) {
-  const failures =
-    (previous.lockedUntil && previous.lockedUntil <= now ? 0 : previous.failures) + 1;
+  const failuresSoFar = isLockExpired(previous, now) ? 0 : previous.failures;
+  const failures = failuresSoFar + 1;
   return { failures, lockedUntil: failures >= LOGIN_FAILURE_LIMIT ? now + LOGIN_LOCK_MS : 0 };
+}
+
+// An expired lock starts a fresh allowance: otherwise a user who once tripped
+// the lockout would carry that count into every future attempt.
+function isLockExpired(previous: { lockedUntil: number }, now: number): boolean {
+  return previous.lockedUntil !== 0 && previous.lockedUntil <= now;
 }
 
 /**
@@ -88,8 +96,6 @@ export const RETENTION_PERIODS = [
   { value: "365", label: "Older than 1 year", days: 365 },
 ] as const;
 
-/** Only checked-out records can be archived; visitors still inside are never eligible. */
-
 /**
  * Whether a visitor record may be archived under an N-day retention policy.
  *
@@ -97,6 +103,7 @@ export const RETENTION_PERIODS = [
  * front desk loses the record of someone physically in the building. `now` is injectable so
  * the rule is testable without waiting for real time to pass.
  */
-export function isEligibleForArchive(v: Visitor, days: number, now = new Date()) {
-  return !v.archived && v.timeOut !== null && new Date(v.timeIn) < subDays(now, days);
+export function isEligibleForArchive(visitor: Visitor, days: number, now = new Date()) {
+  const isCheckedOut = visitor.timeOut !== null;
+  return !visitor.archived && isCheckedOut && new Date(visitor.timeIn) < subDays(now, days);
 }

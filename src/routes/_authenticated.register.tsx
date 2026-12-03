@@ -47,16 +47,19 @@ function RegisterVisitor() {
     }
     setSaving(true);
     try {
-      const v = await registerVisitor({
+      const visitor = await registerVisitor({
         fullName: values.fullName,
         contact: values.contact,
         purpose: resolvePurpose(values),
         host: values.host,
       });
-      toast.success(`${v.fullName} timed in at ${format(new Date(v.timeIn), "h:mm a")}`, {
-        description: `Record ${v.id} saved.`,
-        action: { label: "View list", onClick: () => navigate({ to: "/current-visitors" }) },
-      });
+      toast.success(
+        `${visitor.fullName} timed in at ${format(new Date(visitor.timeIn), "h:mm a")}`,
+        {
+          description: `Record ${visitor.id} saved.`,
+          action: { label: "View list", onClick: () => navigate({ to: "/current-visitors" }) },
+        },
+      );
       setValues(emptyVisitorInput);
       setTouched({});
       setSubmitted(false);
@@ -79,8 +82,8 @@ function RegisterVisitor() {
           <VisitorFields
             values={values}
             errors={errors}
-            onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
-            onBlur={(f) => setTouched((t) => ({ ...t, [f]: true }))}
+            onChange={(patch) => setValues((previous) => ({ ...previous, ...patch }))}
+            onBlur={(field) => setTouched((previous) => ({ ...previous, [field]: true }))}
           />
         </Panel>
 

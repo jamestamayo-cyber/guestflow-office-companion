@@ -59,16 +59,19 @@ function StaffAccounts() {
   const [toggle, setToggle] = useState<StaffUser | null>(null);
   const [resetFor, setResetFor] = useState<StaffUser | null>(null);
   const [issued, setIssued] = useState<{ user: StaffUser; password: string } | null>(null);
+  // The confirm dialog asks a different question depending on the target's
+  // current state, so the test is named once instead of repeated per prop.
+  const isDeactivating = toggle?.status === "active";
 
   const table = useTableData(
     state.users,
     [
-      { label: "Name", value: (u) => u.name },
-      { label: "Username", value: (u) => u.username },
-      { label: "Role", value: (u) => u.role },
-      { label: "Status", value: (u) => u.status },
+      { label: "Name", value: (staff) => staff.name },
+      { label: "Username", value: (staff) => staff.username },
+      { label: "Role", value: (staff) => staff.role },
+      { label: "Status", value: (staff) => staff.status },
     ],
-    (u) => `${u.name} ${u.username} ${u.role} ${u.status}`,
+    (staff) => `${staff.name} ${staff.username} ${staff.role} ${staff.status}`,
   );
 
   return (
@@ -76,7 +79,7 @@ function StaffAccounts() {
       <PageHeader
         eyebrow="Administration"
         title="Manage Staff Accounts"
-        description={`${state.users.filter((u) => u.status === "active").length} active of ${state.users.length} accounts.`}
+        description={`${state.users.filter((staff) => staff.status === "active").length} active of ${state.users.length} accounts.`}
         actions={
           <Button onClick={() => setForm({ kind: "add" })}>
             <UserPlus /> Add Staff
@@ -99,65 +102,69 @@ function StaffAccounts() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {table.rows.map((u) => (
-                  <TableRow key={u.id}>
-                    <TableCell className="pl-5">
-                      <div className="flex items-center gap-3">
-                        <div className="flex size-9 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
-                          {initials(u.name)}
+                {table.rows.map((staff) => {
+                  const isSelf = staff.id === me.id;
+                  const isActive = staff.status === "active";
+                  return (
+                    <TableRow key={staff.id}>
+                      <TableCell className="pl-5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex size-9 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
+                            {initials(staff.name)}
+                          </div>
+                          <div>
+                            <p className="font-semibold">
+                              {staff.name}{" "}
+                              {isSelf && (
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  (you)
+                                </span>
+                              )}
+                            </p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {staff.id}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-semibold">
-                            {u.name}{" "}
-                            {u.id === me.id && (
-                              <span className="text-xs font-normal text-muted-foreground">
-                                (you)
-                              </span>
-                            )}
-                          </p>
-                          <p className="font-mono text-[11px] text-muted-foreground">{u.id}</p>
+                      </TableCell>
+                      <TableCell className="font-mono text-sm">@{staff.username}</TableCell>
+                      <TableCell>
+                        <RoleBadge role={staff.role} />
+                      </TableCell>
+                      <TableCell>
+                        <AccountStatusBadge status={staff.status} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                        {staff.lastLoginAt
+                          ? formatDistanceToNow(new Date(staff.lastLoginAt), { addSuffix: true })
+                          : "Never"}
+                      </TableCell>
+                      <TableCell className="pr-5">
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setForm({ kind: "edit", user: staff })}
+                          >
+                            <Pencil /> Edit
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setResetFor(staff)}>
+                            <KeyRound /> Reset
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={isActive ? "destructive-soft" : "soft"}
+                            disabled={isSelf}
+                            title={isSelf ? "You can't deactivate your own account" : undefined}
+                            onClick={() => setToggle(staff)}
+                          >
+                            <Power /> {isActive ? "Deactivate" : "Activate"}
+                          </Button>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-mono text-sm">@{u.username}</TableCell>
-                    <TableCell>
-                      <RoleBadge role={u.role} />
-                    </TableCell>
-                    <TableCell>
-                      <AccountStatusBadge status={u.status} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                      {u.lastLoginAt
-                        ? formatDistanceToNow(new Date(u.lastLoginAt), { addSuffix: true })
-                        : "Never"}
-                    </TableCell>
-                    <TableCell className="pr-5">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setForm({ kind: "edit", user: u })}
-                        >
-                          <Pencil /> Edit
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setResetFor(u)}>
-                          <KeyRound /> Reset
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={u.status === "active" ? "destructive-soft" : "soft"}
-                          disabled={u.id === me.id}
-                          title={
-                            u.id === me.id ? "You can't deactivate your own account" : undefined
-                          }
-                          onClick={() => setToggle(u)}
-                        >
-                          <Power /> {u.status === "active" ? "Deactivate" : "Activate"}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
                 {table.total === 0 && (
                   <TableRow>
                     <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
@@ -176,24 +183,18 @@ function StaffAccounts() {
       <ConfirmDialog
         open={!!toggle}
         onOpenChange={(o) => !o && setToggle(null)}
-        tone={toggle?.status === "active" ? "danger" : "default"}
-        title={
-          toggle?.status === "active"
-            ? `Deactivate ${toggle?.name}?`
-            : `Reactivate ${toggle?.name}?`
-        }
+        tone={isDeactivating ? "danger" : "default"}
+        title={isDeactivating ? `Deactivate ${toggle?.name}?` : `Reactivate ${toggle?.name}?`}
         description={
-          toggle?.status === "active"
+          isDeactivating
             ? "They will be signed out and can no longer log in. Their past records and logs are kept."
             : "They will be able to sign in again with their existing password."
         }
-        confirmLabel={toggle?.status === "active" ? "Deactivate" : "Activate"}
+        confirmLabel={isDeactivating ? "Deactivate" : "Activate"}
         onConfirm={async () => {
           if (!toggle) return;
-          await setStaffStatus(toggle.id, toggle.status === "active" ? "inactive" : "active");
-          toast.success(
-            `${toggle.name} ${toggle.status === "active" ? "deactivated" : "reactivated"}`,
-          );
+          await setStaffStatus(toggle.id, isDeactivating ? "inactive" : "active");
+          toast.success(`${toggle.name} ${isDeactivating ? "deactivated" : "reactivated"}`);
           setToggle(null);
         }}
       />
