@@ -29,36 +29,36 @@ Supabase (hosted)
 Service worker (vite-plugin-pwa) ← serves the app shell when offline
 ```
 
-| Technology         | Version | Layer    | Job in GuestFlow                                                    |
-| ------------------ | ------- | -------- | ------------------------------------------------------------------- |
-| React              | 19.2    | Frontend | Renders every screen; components and hooks                          |
-| TypeScript         | 5.8     | Frontend | Types the data model and the service API; catches schema drift      |
-| TanStack Router    | 1.170   | Frontend | File-based routing, auth layout, role redirects                     |
-| TanStack Start     | 1.168   | Frontend | Server entry / SSR wrapper around the router                        |
-| TanStack Query     | 5.101   | Frontend | Supplies the `QueryClient` the router expects (not the data source) |
-| Vite               | 8.1     | Build    | Dev server (:8080) and production bundle                            |
-| Tailwind CSS       | 4.2     | Frontend | All layout, colour and spacing — CSS-first, no config file          |
-| Radix UI           | 1.x     | Frontend | Accessible dialog/select/table primitives under `components/ui/`    |
-| Lucide React       | 0.575   | Frontend | The icon set (22 files)                                             |
-| Recharts           | 2.15    | Frontend | The daily-visits bar chart on the admin dashboard                   |
-| date-fns           | 4.1     | Frontend | Every date/time rendering and the "3 hours ago" labels              |
-| Sonner             | 2.0     | Frontend | Toast notifications after a write                                   |
-| React Hook Form    | 7.71    | Frontend | Form primitives in the generated `ui/form.tsx`                      |
-| Zod                | 3.25    | Frontend | Schema validation used by `ui/form.tsx`                             |
-| Supabase Auth      | —       | Backend  | Password sign-in, sessions, sign-out                                |
-| PostgreSQL         | —       | Backend  | The three tables and the trigger that creates profiles              |
-| Row Level Security | —       | Backend  | Enforces receptionist vs administrator at the database              |
-| supabase-js        | 2.119   | Backend  | The client that talks to Auth and PostgREST                         |
-| bcryptjs           | 3.0     | Backend  | Password hashing **for offline sign-in only**                       |
-| jsPDF + autoTable  | 4.2/5.0 | Feature  | Real PDF export of visitor reports                                  |
-| vite-plugin-pwa    | 2.0     | Delivery | Service worker, manifest, offline app shell                         |
-| Nitro              | 3.0     | Delivery | Builds the server bundle (`.output/`), Cloudflare target            |
-| Vitest             | 4.1     | Quality  | Unit tests for rules, filters, reports and the service              |
-| Testing Library    | 16      | Quality  | Renders routes in the routing test                                  |
-| ESLint 9           | 9.32    | Quality  | Lint rules, including prettier-as-a-lint-rule                       |
-| Prettier           | 3.7     | Quality  | Formatting for TS, TSX, JSON, CSS and Markdown                      |
-| Node.js            | 22+     | Runtime  | Local dev/build runtime (native WebSocket required)                 |
-| GitHub             | —       | Process  | Source control and review                                           |
+| Technology         | Version | Layer      | Job in GuestFlow                                                    |
+| ------------------ | ------- | ---------- | ------------------------------------------------------------------- |
+| React              | 19.2    | Frontend   | Renders every screen; components and hooks                          |
+| TypeScript         | 5.8     | Frontend   | Types the data model and the service API; catches schema drift      |
+| TanStack Router    | 1.170   | Frontend   | File-based routing, auth layout, role redirects                     |
+| TanStack Start     | 1.168   | Frontend   | Server entry / SSR wrapper around the router                        |
+| TanStack Query     | 5.101   | Frontend   | Supplies the `QueryClient` the router expects (not the data source) |
+| Vite               | 8.1     | Build      | Dev server (:8080) and production bundle                            |
+| Tailwind CSS       | 4.2     | Frontend   | All layout, colour and spacing — CSS-first, no config file          |
+| Radix UI           | 1.x     | Frontend   | Accessible dialog/select/table primitives under `components/ui/`    |
+| Lucide React       | 0.575   | Frontend   | The icon set (22 files)                                             |
+| Recharts           | 2.15    | Frontend   | The daily-visits bar chart on the admin dashboard                   |
+| date-fns           | 4.1     | Frontend   | Every date/time rendering and the "3 hours ago" labels              |
+| Sonner             | 2.0     | Frontend   | Toast notifications after a write                                   |
+| React Hook Form    | 7.71    | Frontend   | Form primitives in the generated `ui/form.tsx`                      |
+| Zod                | 3.25    | Full-stack | Staff-account schema, shared by form and server function            |
+| Supabase Auth      | —       | Backend    | Password sign-in, sessions, sign-out                                |
+| PostgreSQL         | —       | Backend    | The three tables and the trigger that creates profiles              |
+| Row Level Security | —       | Backend    | Enforces receptionist vs administrator at the database              |
+| supabase-js        | 2.119   | Backend    | The client that talks to Auth and PostgREST                         |
+| bcryptjs           | 3.0     | Backend    | Password hashing **for offline sign-in only**                       |
+| jsPDF + autoTable  | 4.2/5.0 | Feature    | Real PDF export of visitor reports                                  |
+| vite-plugin-pwa    | 2.0     | Delivery   | Service worker, manifest, offline app shell                         |
+| Nitro              | 3.0     | Delivery   | Builds the server bundle (`.output/`), Cloudflare target            |
+| Vitest             | 4.1     | Quality    | Unit tests for rules, filters, reports and the service              |
+| Testing Library    | 16      | Quality    | Renders routes in the routing test                                  |
+| ESLint 9           | 9.32    | Quality    | Lint rules, including prettier-as-a-lint-rule                       |
+| Prettier           | 3.7     | Quality    | Formatting for TS, TSX, JSON, CSS and Markdown                      |
+| Node.js            | 22+     | Runtime    | Dev/build toolchain, plus the SSR runtime on the host               |
+| GitHub             | —       | Process    | Source control and review                                           |
 
 ---
 
@@ -160,12 +160,18 @@ agree.
 The small confirmation that appears after a write ("Visitor registered", "Copied"), used in
 10 files. Writes also change the cached state, so the toast is confirmation, not the source of truth.
 
-### React Hook Form + Zod — only inside the generated form primitive
+### Zod — the staff-account schema
 
-Present because `src/components/ui/form.tsx` is built on them. The **application's own forms**
-(register visitor, staff form, edit dialog) are hand-rolled React state validated by
-`src/lib/ovms/validation.ts` — a field→message map that the same component renders under each
-input. Worth stating plainly: if you are looking for the validation logic, it is _not_ in Zod.
+`src/lib/ovms/staff-account.ts` declares one Zod schema (`staffAccountSchema`) for creating a
+staff account: name, username, role and password, reusing `isValidUsername` and
+`isStrongPassword` from `src/lib/ovms/validation.ts`. That single schema is the contract for both
+sides of the wire — the client form and the server function that actually creates the Auth user
+call `safeParse` on the same object.
+
+The rest of the application's validation (register visitor, edit dialog) is still hand-rolled in
+`src/lib/ovms/validation.ts`, a field→message map that the component renders under each input.
+So: Zod guards the one operation that is destructive and server-side; everything else is plain
+TypeScript functions the whole team can read.
 
 ---
 
@@ -174,8 +180,21 @@ input. Worth stating plainly: if you are looking for the validation logic, it is
 ### Supabase — the hosted backend
 
 One service provides three things this app needs: **Auth** (accounts and sessions),
-**PostgreSQL** (the data) and **row-level security** (the permissions). Using one provider
-means no server to deploy, patch or back up, which is the right trade for a single-office system.
+**PostgreSQL** (the data) and **row-level security** (the permissions). Data and identity are
+managed, so there is no database server to deploy, patch or back up — the right trade for a
+single-office system.
+
+Since staff-account creation landed, the app also has **server-side code**, but it is thin and
+runs on the managed SSR host rather than a server we administer:
+
+- `src/lib/ovms/staff-account.functions.ts` — a `createServerFn` guarded by
+  `requireSupabaseAuth`, with CSRF protection attached in `src/start.ts`.
+- `src/lib/ovms/staff-account.server.ts` — creates the Auth user with the **service-role key**
+  (`src/integrations/supabase/client.server.ts`, which bypasses RLS and never reaches the
+  browser), after checking the caller is an active admin.
+- `src/lib/supabase-bearer.ts` — forwards the signed-in user's token to those server functions.
+
+That is the one place the browser cannot be trusted, so it is the one place that needs a server.
 
 **Where:** `src/integrations/supabase/client.ts` creates the client (URL + publishable key;
 that file is generated), and `src/services/ovms.ts` is the only code that calls it.
