@@ -240,7 +240,9 @@ describe("Supabase OVMS service", () => {
       role: "admin",
     });
     await officeService.logout();
-    expect(JSON.parse(localStorage.getItem("guestflow_cached_state") ?? "{}").visitors).toHaveLength(1);
+    expect(
+      JSON.parse(localStorage.getItem("guestflow_cached_state") ?? "{}").visitors,
+    ).toHaveLength(1);
 
     Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
     const rejected = await officeService.login("admin", "wrong-passphrase");

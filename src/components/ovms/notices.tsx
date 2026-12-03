@@ -20,7 +20,13 @@ export function PasswordRulesHint({ password }: { password: string }) {
         {PASSWORD_RULES.map((r) => {
           const ok = r.test(password);
           return (
-            <li key={r.id} className={cn("flex items-center gap-1.5 text-xs", ok ? "text-success" : "text-muted-foreground")}>
+            <li
+              key={r.id}
+              className={cn(
+                "flex items-center gap-1.5 text-xs",
+                ok ? "text-success" : "text-muted-foreground",
+              )}
+            >
               {ok ? <Check className="size-3.5" /> : <X className="size-3.5" />}
               {r.label}
             </li>

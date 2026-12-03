@@ -1,3 +1,14 @@
+/**
+ * The application's data model — the single source of truth for the shape of every
+ * record the UI touches.
+ *
+ * Names here follow the UI (camelCase); the database uses snake_case, and the mapping
+ * lives in `src/services/ovms.ts` (`mapProfile`, `mapVisitor`, `mapLog`). Change a
+ * column and you change the mapper and this file together.
+ *
+ * Imports nothing on purpose: pure rules, formatters and tests can depend on it without
+ * pulling in React, Supabase or the DOM.
+ */
 export type Role = "receptionist" | "admin";
 export type AccountStatus = "active" | "inactive";
 

@@ -13,7 +13,8 @@ import { pageHead } from "@/lib/ovms/head";
 import { validateVisitor, type VisitorInput } from "@/lib/ovms/validation";
 
 export const Route = createFileRoute("/_authenticated/register")({
-  head: () => pageHead("Register Visitor", "Register a new office visitor and record their time-in."),
+  head: () =>
+    pageHead("Register Visitor", "Register a new office visitor and record their time-in."),
   component: RegisterVisitor,
 });
 
@@ -46,21 +47,33 @@ function RegisterVisitor() {
     }
     setSaving(true);
     try {
-    const v = await registerVisitor({ fullName: values.fullName, contact: values.contact, purpose: resolvePurpose(values), host: values.host });
-    toast.success(`${v.fullName} timed in at ${format(new Date(v.timeIn), "h:mm a")}`, {
-      description: `Record ${v.id} saved.`,
-      action: { label: "View list", onClick: () => navigate({ to: "/current-visitors" }) },
-    });
-    setValues(emptyVisitorInput);
-    setTouched({});
-    setSubmitted(false);
-    } catch { /* Service displays the error and keeps entered values. */ }
-    finally { setSaving(false); }
+      const v = await registerVisitor({
+        fullName: values.fullName,
+        contact: values.contact,
+        purpose: resolvePurpose(values),
+        host: values.host,
+      });
+      toast.success(`${v.fullName} timed in at ${format(new Date(v.timeIn), "h:mm a")}`, {
+        description: `Record ${v.id} saved.`,
+        action: { label: "View list", onClick: () => navigate({ to: "/current-visitors" }) },
+      });
+      setValues(emptyVisitorInput);
+      setTouched({});
+      setSubmitted(false);
+    } catch {
+      /* Service displays the error and keeps entered values. */
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <>
-      <PageHeader eyebrow="Front desk" title="Register Visitor" description="Fields marked * are required. Date and time-in are recorded automatically." />
+      <PageHeader
+        eyebrow="Front desk"
+        title="Register Visitor"
+        description="Fields marked * are required. Date and time-in are recorded automatically."
+      />
       <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <Panel className="p-5 sm:p-6">
           <VisitorFields
@@ -78,22 +91,37 @@ function RegisterVisitor() {
             </p>
             <div className="space-y-4">
               <div>
-                <Label htmlFor="date" className="mb-1.5 block">Date</Label>
+                <Label htmlFor="date" className="mb-1.5 block">
+                  Date
+                </Label>
                 <div className="relative">
                   <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="date" readOnly value={format(now, "MMMM d, yyyy")} className="h-11 cursor-not-allowed rounded-lg bg-muted pl-9" />
+                  <Input
+                    id="date"
+                    readOnly
+                    value={format(now, "MMMM d, yyyy")}
+                    className="h-11 cursor-not-allowed rounded-lg bg-muted pl-9"
+                  />
                 </div>
               </div>
               <div>
-                <Label htmlFor="timein" className="mb-1.5 block">Time-in</Label>
+                <Label htmlFor="timein" className="mb-1.5 block">
+                  Time-in
+                </Label>
                 <div className="relative">
                   <Clock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="timein" readOnly value={format(now, "h:mm:ss a")} className="tabular h-11 cursor-not-allowed rounded-lg bg-muted pl-9 font-mono" />
+                  <Input
+                    id="timein"
+                    readOnly
+                    value={format(now, "h:mm:ss a")}
+                    className="tabular h-11 cursor-not-allowed rounded-lg bg-muted pl-9 font-mono"
+                  />
                 </div>
               </div>
             </div>
             <Button type="submit" size="lg" className="mt-6 w-full" disabled={saving}>
-              {saving ? <LoaderCircle className="animate-spin" /> : <Save />} {saving ? "Saving…" : "Save & Time-In"}
+              {saving ? <LoaderCircle className="animate-spin" /> : <Save />}{" "}
+              {saving ? "Saving…" : "Save & Time-In"}
             </Button>
           </Panel>
           <div className="flex gap-2.5 rounded-xl bg-secondary px-4 py-3 text-xs text-secondary-foreground">

@@ -1,6 +1,12 @@
 import { Archive, History, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { VisitorStatusBadge } from "./badges";
 import { useOvms } from "@/lib/ovms/store";
 import { fmtDateTime, fmtDuration, formatPhone, initials } from "@/lib/ovms/format";
@@ -40,21 +46,45 @@ export function VisitorDetailsSheet({
             </SheetHeader>
 
             <dl className="mt-6 grid grid-cols-2 gap-4 rounded-2xl border p-4 text-sm">
-              <Detail label="Contact number" value={<span className="font-mono">{formatPhone(visitor.contact)}</span>} full />
+              <Detail
+                label="Contact number"
+                value={<span className="font-mono">{formatPhone(visitor.contact)}</span>}
+                full
+              />
               <Detail label="Purpose" value={visitor.purpose} full />
               <Detail label="Person / department" value={visitor.host} full />
               <Detail label="Time-in" value={fmtDateTime(visitor.timeIn)} />
-              <Detail label="Time-out" value={visitor.timeOut ? fmtDateTime(visitor.timeOut) : "Still inside"} />
+              <Detail
+                label="Time-out"
+                value={visitor.timeOut ? fmtDateTime(visitor.timeOut) : "Still inside"}
+              />
               <Detail label="Duration" value={fmtDuration(visitor.timeIn, visitor.timeOut)} />
               <Detail label="Registered by" value={registrar?.name ?? "—"} />
             </dl>
 
             <div className="mt-4 flex gap-2">
-              <Button className="flex-1" onClick={() => onEdit(visitor)} disabled={visitor.archived}>
+              <Button
+                className="flex-1"
+                onClick={() => onEdit(visitor)}
+                disabled={visitor.archived}
+              >
                 <Pencil /> Edit
               </Button>
-              <Button variant="outline" className="flex-1" onClick={() => onArchive(visitor)} disabled={!visitor.archived && !visitor.timeOut}>
-                {visitor.archived ? <><RotateCcw /> Restore</> : <><Archive /> Archive</>}
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => onArchive(visitor)}
+                disabled={!visitor.archived && !visitor.timeOut}
+              >
+                {visitor.archived ? (
+                  <>
+                    <RotateCcw /> Restore
+                  </>
+                ) : (
+                  <>
+                    <Archive /> Archive
+                  </>
+                )}
               </Button>
             </div>
 
@@ -69,10 +99,16 @@ export function VisitorDetailsSheet({
                   <p className="text-xs text-muted-foreground">
                     {l.userName} · {fmtDateTime(l.timestamp)}
                   </p>
-                  {l.details && <p className="mt-1 rounded-lg bg-muted px-2.5 py-1.5 text-xs">{l.details}</p>}
+                  {l.details && (
+                    <p className="mt-1 rounded-lg bg-muted px-2.5 py-1.5 text-xs">{l.details}</p>
+                  )}
                 </li>
               ))}
-              {history.length === 0 && <li className="text-xs text-muted-foreground">No logged activity for this record.</li>}
+              {history.length === 0 && (
+                <li className="text-xs text-muted-foreground">
+                  No logged activity for this record.
+                </li>
+              )}
             </ol>
           </>
         )}

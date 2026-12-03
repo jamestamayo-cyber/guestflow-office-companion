@@ -87,7 +87,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "Administrative Services Office — Visitor Management" },
       { name: "description", content: "Digital visitor logbook for administrative offices." },
       { property: "og:title", content: "Administrative Services Office — Visitor Management" },
-      { property: "og:description", content: "Digital visitor logbook for administrative offices." },
+      {
+        property: "og:description",
+        content: "Digital visitor logbook for administrative offices.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

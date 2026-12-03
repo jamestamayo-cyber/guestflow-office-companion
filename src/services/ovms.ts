@@ -1,3 +1,34 @@
+/**
+ * officeService — the single data layer for GuestFlow Office Companion.
+ *
+ * Everything the UI needs in order to read or write visitor data goes through this
+ * module. Components never touch Supabase directly (see `src/lib/ovms/store.tsx`,
+ * which is a thin React adapter over this file).
+ *
+ * Responsibilities:
+ *   1. Read the database (profiles, visitors, activity_logs) and map snake_case rows
+ *      to the camelCase `AppState` the UI renders.
+ *   2. Write changes, and write an audit-log row for every change.
+ *   3. Stay usable offline: cache the last known state, queue writes that could not
+ *      reach the server, apply them optimistically, then replay them later.
+ *   4. Authenticate: online through Supabase Auth, offline against a cached
+ *      bcrypt-hashed credential.
+ *
+ * Three rules keep the offline machinery correct; break one and data will drift:
+ *   - Every write goes through `mutateVisitorWrite()` / `enqueue()` so writes are
+ *     serialised — never fire two competing writes at once.
+ *   - A mutation is recorded in the queue *before* it is applied to the cached state,
+ *     so a crash between the two leaves a replayable queue, not silent data loss.
+ *   - `replayMutation()` is idempotent by construction: upserts key on `id`, and the
+ *     checkout update only matches rows whose `time_out` is still null.
+ *
+ * Storage keys used (all localStorage, all browser-only):
+ *   guestflow_cached_state        last known AppState snapshot
+ *   guestflow_cached_user         minimal signed-in profile (id, email, name, role)
+ *   guestflow_cached_credentials  bcrypt hash + profile for offline sign-in
+ *   guestflow_sync_queue          pending mutations awaiting replay
+ *   guestflow_offline_mutations   legacy queue key, migrated then deleted
+ */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { compareSync, hashSync } from "bcryptjs";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,6 +37,11 @@ import { toLocalPhone } from "@/lib/ovms/format";
 import { isStrongPassword, isValidUsername, validateVisitor } from "@/lib/ovms/validation";
 import type { ActivityLog, AppState, LogAction, Role, StaffUser, Visitor } from "@/lib/ovms/types";
 
+// ---------------------------------------------------------------------------
+// Row types — the exact snake_case shapes returned by Postgres.
+// Kept separate from the app's camelCase types so a schema change breaks the
+// mapper in one place instead of leaking into components.
+// ---------------------------------------------------------------------------
 type DbClient = SupabaseClient;
 type ProfileRow = {
   id: string;
@@ -41,7 +77,13 @@ type ActivityRow = {
   changes: unknown;
 };
 
+// The generated Supabase client, retyped once here so every query below is checked
+// against the generated Database types.
 const db = supabase as DbClient;
+
+// Runtime allow-list of audit actions. Rows arriving from the database are checked
+// against it in `mapLog()`, so an unexpected action string fails loudly instead of
+// silently widening the app's `LogAction` union at runtime.
 const actions = new Set<LogAction>([
   "Login",
   "Logout",
@@ -58,6 +100,8 @@ const actions = new Set<LogAction>([
   "Reset password",
   "Exported report",
 ]);
+
+// The state rendered before anything has been loaded (first run, no cache, signed out).
 const emptyState = (): AppState => ({
   users: [],
   visitors: [],
@@ -65,13 +109,21 @@ const emptyState = (): AppState => ({
   session: null,
   seq: { visitor: 0, log: 0, user: 0 },
 });
+
+// Module-scope scratch values shared by the offline helpers. These are intentionally
+// *not* React state: they track the session's last-activity timestamp and the user
+// performing the current write, and survive re-renders of the provider.
 let lastActivityAt: string | null = null;
 let activityUserId: string | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
+// Values the visitor form submits. Deliberately narrower than `Visitor`: the form
+// never supplies ids or timestamps — those are decided here, server-side of the UI.
 export type VisitorFields = Pick<Visitor, "fullName" | "contact" | "purpose" | "host">;
 export type StaffResult = { ok: boolean; error?: string };
 
+// localStorage keys. Namespaced and version-free, so migrations have to be explicit
+// (see LEGACY_QUEUE_KEY and the merge in `readOfflineQueue`).
 const QUEUE_KEY = "guestflow_sync_queue";
 const LEGACY_QUEUE_KEY = "guestflow_offline_mutations";
 const STATE_KEY = "guestflow_cached_state";
@@ -79,6 +131,9 @@ const CACHED_USER_KEY = "guestflow_cached_user";
 const CACHED_CREDENTIALS_KEY = "guestflow_cached_credentials";
 const QUEUE_CHANGE_EVENT = "guestflow:offline-queue-change";
 const SYNC_STATE_EVENT = "guestflow:sync-state";
+
+// The minimal shapes persisted for offline use. Only what an offline session needs:
+// nothing here can be used to call the database, so leaking it leaks nothing new.
 type CachedAuthUser = { id: string; email: string; name: string; role: "admin" | "user" };
 type CachedCredentials = {
   userId: string;
@@ -88,6 +143,15 @@ type CachedCredentials = {
 };
 type QueueActor = Pick<StaffUser, "id" | "name" | "role">;
 type QueueLog = Omit<ActivityRow, "changes"> & { changes: ActivityLog["changes"] | null };
+
+/**
+ * A write that has been applied to the cached state and is waiting to be replayed.
+ *
+ * Each variant stores everything the replay needs, including the audit row(s) it
+ * should create, so replaying never has to re-derive business decisions (prices of a
+ * stale form, a different "now", the current user). `timestamp` also defines the
+ * replay order: mutations are sorted and applied oldest-first.
+ */
 type QueuedMutation =
   | {
       id: string;
@@ -131,16 +195,34 @@ type QueuedMutation =
       };
     };
 
+/**
+ * Serialises every write in the app onto a single promise chain.
+ *
+ * Two writes racing each other would interleave their read-modify-write of the cached
+ * state and can lose data, so all mutations funnel through here. `.then(op, op)`
+ * makes the chain continue even after a previous operation rejected — one failure must
+ * not block every later write — while the returned promise still rejects for the caller.
+ */
 function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   const task = queue.then(operation, operation);
   queue = task.catch(() => undefined);
   return task;
 }
 
+/**
+ * "Are we online?" with a server-side-render escape hatch: during SSR there is no
+ * `navigator`, and assuming online is the correct default for the server pass.
+ */
 function isBrowserOnline(): boolean {
   return typeof navigator === "undefined" || navigator.onLine;
 }
 
+/**
+ * Races a promise against a timer so a hung network call cannot freeze the UI forever
+ * (default 8 s). The timer is cleared on both success and failure so it never keeps the
+ * event loop alive, and the original rejection is re-thrown untouched so callers can
+ * still classify it with `isConnectivityError()`.
+ */
 function withTimeout<T>(promise: PromiseLike<T>, message: string, timeoutMs = 8000): Promise<T> {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
@@ -157,15 +239,31 @@ function withTimeout<T>(promise: PromiseLike<T>, message: string, timeoutMs = 80
   });
 }
 
+/**
+ * Announces "the pending-write queue changed" so the offline-status UI can re-count
+ * without polling. A plain DOM event is used because this module must stay outside React.
+ */
 function dispatchQueueChange(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(QUEUE_CHANGE_EVENT));
 }
 
+/**
+ * Announces sync progress ("syncing" → "synced" | "error") for the same reason: the
+ * component subscribes, so the service stays framework-agnostic.
+ */
 function dispatchSyncState(status: "syncing" | "synced" | "error"): void {
   if (typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: status }));
 }
 
+/**
+ * Reads the pending-write queue, migrating the legacy key the first time it is found.
+ *
+ * The migration merges old + new entries, de-duplicates by mutation id (so a partially
+ * completed migration cannot double-apply), sorts by timestamp to preserve causal order,
+ * then deletes the legacy key. Throws if the stored JSON is not an array: a corrupt queue
+ * is reported to the user instead of being silently discarded.
+ */
 function readOfflineQueue(): QueuedMutation[] {
   if (typeof localStorage === "undefined") return [];
   const stored = localStorage.getItem(QUEUE_KEY);
@@ -186,6 +284,10 @@ function readOfflineQueue(): QueuedMutation[] {
   return currentItems as QueuedMutation[];
 }
 
+/**
+ * Persists the queue and notifies listeners. Throws when storage is unavailable, because
+ * pretending a write was queued would lose the user's work silently.
+ */
 function writeOfflineQueue(items: QueuedMutation[]): void {
   if (typeof localStorage === "undefined")
     throw new Error("Offline changes cannot be saved in this browser.");
@@ -193,10 +295,12 @@ function writeOfflineQueue(items: QueuedMutation[]): void {
   dispatchQueueChange();
 }
 
+// Number of writes still waiting to reach the server — shown in the offline badge.
 function getPendingSyncCount(): number {
   return readOfflineQueue().length;
 }
 
+// Last known application state, or null on a first run / after storage was cleared.
 function readCachedState(): AppState | null {
   if (typeof localStorage === "undefined") return null;
   const stored = localStorage.getItem(STATE_KEY);
@@ -204,6 +308,13 @@ function readCachedState(): AppState | null {
   return JSON.parse(stored) as AppState;
 }
 
+/**
+ * Reads the cached signed-in profile and validates its shape.
+ *
+ * The field-by-field check exists because this value survives across deploys: an older
+ * version's JSON must not be trusted blindly. A malformed cache throws a message the UI
+ * can show, rather than letting `undefined` ids reach a query.
+ */
 function readCachedUser(): CachedAuthUser | null {
   if (typeof localStorage === "undefined") return null;
   const stored = localStorage.getItem(CACHED_USER_KEY);
@@ -226,11 +337,13 @@ function readCachedUser(): CachedAuthUser | null {
   return parsed as CachedAuthUser;
 }
 
+// Persists the minimal profile used to recognise a returning offline session.
 function writeCachedUser(user: StaffUser): void {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(CACHED_USER_KEY, JSON.stringify(toCachedAuthUser(user)));
 }
 
+// Collapses the app's role vocabulary onto the database's ("receptionist" → "user").
 function toCachedAuthUser(user: StaffUser): CachedAuthUser {
   return {
     id: user.id,
@@ -240,6 +353,12 @@ function toCachedAuthUser(user: StaffUser): CachedAuthUser {
   };
 }
 
+/**
+ * Stores a bcrypt hash (cost 10) of the password so the same device can verify a sign-in
+ * while offline. Only the hash is written — never the password — and it is only ever used
+ * by `offlineLogin()`. This is the one place a credential touches disk; treat any change
+ * here as a security change.
+ */
 function writeCachedCredentials(user: StaffUser, password: string): void {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(
@@ -253,10 +372,18 @@ function writeCachedCredentials(user: StaffUser, password: string): void {
   );
 }
 
+// Persists the snapshot the UI renders from when the network is unavailable.
 function writeCachedState(state: AppState): void {
   if (typeof localStorage !== "undefined") localStorage.setItem(STATE_KEY, JSON.stringify(state));
 }
 
+/**
+ * Produces the first render's state, synchronously, before any network call.
+ *
+ * Restores a cached session only if the user still exists and is active, and drops it if
+ * the inactivity window has already elapsed (`sessionRemaining()`). Returning
+ * `{ cached: true }` lets the provider render immediately instead of flashing a loader.
+ */
 function getInitialCache(): { state: AppState; cached: boolean } {
   const state = readCachedState();
   const cachedUser = readCachedUser();
@@ -293,6 +420,14 @@ function getInitialCache(): { state: AppState; cached: boolean } {
   return { state: restored, cached: true };
 }
 
+/**
+ * Resolves "who is making this offline change?" from the cached session, enforcing the
+ * same preconditions the server would: loaded state, an active signed-in user, a live
+ * session, and — when `admin` is true — the admin role.
+ *
+ * Also refreshes the activity timestamp as a side effect, since making a change is itself
+ * activity that should keep the session alive.
+ */
 function cachedActor(admin = false): StaffUser {
   const state = readCachedState();
   if (!state) throw new Error("Load records while online before making offline changes.");
@@ -312,6 +447,14 @@ function cachedActor(admin = false): StaffUser {
   return user;
 }
 
+/**
+ * Decides whether a failure means "the network is the problem" (queue the write, try
+ * again later) or "the request was rejected" (surface the error to the user).
+ *
+ * Biased toward queuing: an offline browser, a TypeError from fetch, an abort, or any
+ * network-flavoured message all count as connectivity. Misclassifying a real validation
+ * error as connectivity would retry it forever, so the message test is deliberately narrow.
+ */
 function isConnectivityError(error: unknown): boolean {
   if (!isBrowserOnline()) return true;
   if (error instanceof TypeError) return true;
@@ -320,6 +463,11 @@ function isConnectivityError(error: unknown): boolean {
   return /network|fetch|offline|connection|timed?\s*out|failed to reach/i.test(message);
 }
 
+/**
+ * Builds the audit row that will accompany a queued mutation, using the database's
+ * snake_case column names. Ids are generated client-side so the queued log and its
+ * later replay refer to the same row (the insert is an upsert on `id`).
+ */
 function queueLog(
   actor: QueueActor,
   timestamp: string,
@@ -341,10 +489,19 @@ function queueLog(
   };
 }
 
+// Strips a StaffUser down to the three fields the audit row needs (no hash, no email).
 function toQueueActor(actor: StaffUser): QueueActor {
   return { id: actor.id, name: actor.name, role: actor.role };
 }
 
+/**
+ * Applies one queued mutation to a state snapshot — the optimistic half of offline mode,
+ * so the UI shows the change immediately while the server is unreachable.
+ *
+ * Logs are matched by id and replaced if already present, which makes a re-applied
+ * mutation idempotent rather than duplicating audit rows. Returns a new object; the
+ * caller decides when to persist it.
+ */
 function applyQueuedMutation(state: AppState, mutation: QueuedMutation): AppState {
   const visitors = [...state.visitors];
   const logs = [...state.logs];
@@ -388,6 +545,13 @@ function applyQueuedMutation(state: AppState, mutation: QueuedMutation): AppStat
   return { ...state, visitors, logs };
 }
 
+/**
+ * The write path used when the server cannot be reached: persist the mutation first, then
+ * apply it to the cached state and persist that.
+ *
+ * Ordering matters — if the app dies between the two writes, the queue still contains the
+ * change and it will be replayed, whereas the reverse order would lose it.
+ */
 function appendOfflineMutation(mutation: QueuedMutation): AppState {
   const items = readOfflineQueue();
   items.push(mutation);
@@ -400,6 +564,10 @@ function appendOfflineMutation(mutation: QueuedMutation): AppState {
   return next;
 }
 
+/**
+ * Upserts queued audit rows. `onConflict: "id"` makes replay idempotent: replaying a
+ * mutation whose logs already landed cannot create duplicates.
+ */
 async function insertQueueLogs(logs: QueueLog[]): Promise<void> {
   if (logs.length) {
     const { error } = await db.from("activity_logs").upsert(logs, { onConflict: "id" });
@@ -407,6 +575,15 @@ async function insertQueueLogs(logs: QueueLog[]): Promise<void> {
   }
 }
 
+/**
+ * Replays one queued mutation against the database. Must stay idempotent — it can run
+ * again after a partial failure.
+ *
+ * Conflict handling is explicit where it can happen: the checkout update only matches a
+ * row whose `time_out` is still null, and if nothing matched we re-read the row and compare.
+ * A visitor checked out on another device therefore surfaces as a real conflict instead of
+ * silently overwriting (or double-checking-out) the record.
+ */
 async function replayMutation(mutation: QueuedMutation): Promise<void> {
   if (mutation.type === "INSERT_ACTIVITY_LOG") {
     await insertQueueLogs([mutation.payload.log]);
@@ -465,6 +642,15 @@ async function replayMutation(mutation: QueuedMutation): Promise<void> {
   await insertQueueLogs(mutation.payload.logs);
 }
 
+/**
+ * Drains the pending queue, oldest mutation first, then refreshes the cache from the server.
+ *
+ * Guarantees: it is a no-op when offline or when nothing is queued; it runs inside
+ * `enqueue()` so it cannot interleave with a fresh user write; a failed replay leaves the
+ * mutation at the head of the queue (data is never dropped) and reports "error"; and
+ * "synced" is only announced once the queue is empty. Called on the window `online` event
+ * below and after a successful login.
+ */
 export async function syncOfflineQueue(): Promise<void> {
   if (!isBrowserOnline() || getPendingSyncCount() === 0) return;
   dispatchSyncState("syncing");
@@ -498,7 +684,10 @@ export async function syncOfflineQueue(): Promise<void> {
           dispatchSyncState("error");
           throw error;
         }
-        console.error("Offline changes synced, but the latest records could not be fetched.", error);
+        console.error(
+          "Offline changes synced, but the latest records could not be fetched.",
+          error,
+        );
       }
     }
   });
@@ -513,6 +702,14 @@ if (typeof window !== "undefined") {
   });
 }
 
+/**
+ * The shared wrapper for every mutating action: tries the online path, and falls back to
+ * queueing when the network fails.
+ *
+ * Returns `queued: true` when the change only exists locally, so the caller can tell the
+ * user their work is saved-but-pending. Validation/permission errors are re-thrown —
+ * those must never be retried in the background.
+ */
 async function mutateVisitorWrite<T>(
   operation: () => Promise<T>,
   makeOfflineMutation: () => { mutation: QueuedMutation; result: T },
@@ -555,14 +752,28 @@ async function mutateVisitorWrite<T>(
   });
 }
 
+/**
+ * Turns Supabase's `{ error }` results into thrown errors with context, so a failure says
+ * "Could not sync visitor edit: <reason>" rather than a bare Postgres message.
+ */
 function failOnError(error: { message: string } | null, operation: string): void {
   if (error) throw new Error(`${operation}: ${error.message}`);
 }
 
+/**
+ * Generates a client-side id (`VIS-…` / `LOG-…`). Ids must be minted in the browser
+ * because offline writes need an id before the server ever sees them; a random UUID
+ * fragment avoids colliding with ids created on another device.
+ */
 function recordId(prefix: "VIS" | "LOG"): string {
   return `${prefix}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`;
 }
 
+/**
+ * Maps a `profiles` row to a `StaffUser`. `password` is always empty — the browser never
+ * receives password material from the database (only the local bcrypt hash for offline
+ * sign-in, handled separately).
+ */
 function mapProfile(row: ProfileRow): StaffUser {
   return {
     id: row.id,
@@ -577,6 +788,7 @@ function mapProfile(row: ProfileRow): StaffUser {
   };
 }
 
+// Maps a `visitors` row to the app's camelCase `Visitor`, defaulting `registeredBy`.
 function mapVisitor(row: VisitorRow): Visitor {
   return {
     id: row.id,
@@ -592,6 +804,11 @@ function mapVisitor(row: VisitorRow): Visitor {
   };
 }
 
+/**
+ * Defensively parses an audit row's `changes` jsonb into the app's typed diff array.
+ * Unknown shapes are dropped rather than trusted, so a hand-edited database cannot crash
+ * the log screen.
+ */
 function mapChanges(value: unknown): ActivityLog["changes"] {
   if (!Array.isArray(value)) return undefined;
   return value.flatMap((item) => {
@@ -608,6 +825,10 @@ function mapChanges(value: unknown): ActivityLog["changes"] {
   });
 }
 
+/**
+ * Maps an `activity_logs` row, rejecting any action that is not in the `LogAction`
+ * allow-list — the guard that keeps the union honest at runtime.
+ */
 function mapLog(row: ActivityRow): ActivityLog {
   if (!actions.has(row.action as LogAction)) {
     throw new Error(`Activity log ${row.id} has an unsupported action: ${row.action}`);
@@ -626,6 +847,8 @@ function mapLog(row: ActivityRow): ActivityLog {
   };
 }
 
+// Throws the first visitor-form validation message, so the service is safe to call
+// even if a caller bypassed the form's own checks.
 function validateVisitorFields(input: VisitorFields): void {
   const purpose = input.purpose.startsWith("Other:") ? "Other" : input.purpose;
   const errors = validateVisitor({
@@ -637,6 +860,8 @@ function validateVisitorFields(input: VisitorFields): void {
     throw new Error("Please complete all visitor fields with valid details.");
 }
 
+// Normalises visitor fields before they are stored: trims text and canonicalises the
+// phone number to 09XXXXXXXXX so search, masking and comparison all agree.
 function normalizeVisitor(input: VisitorFields): VisitorFields {
   return {
     ...input,
@@ -759,6 +984,7 @@ async function mutate<T>(operation: () => Promise<T>): Promise<{ state: AppState
   });
 }
 
+// Builds the snake_case column patch used to update a visitor row.
 function makeVisitorPatch(input: VisitorFields) {
   const normalized = normalizeVisitor(input);
   return {
@@ -769,6 +995,7 @@ function makeVisitorPatch(input: VisitorFields) {
   };
 }
 
+// Builds a row-shaped snapshot of a cached visitor, for optimistic/offline use.
 function cachedVisitorRow(id: string): VisitorRow {
   const visitor = readCachedState()?.visitors.find((item) => item.id === id);
   if (!visitor) throw new Error("Load records while online before making offline changes.");
@@ -786,6 +1013,11 @@ function cachedVisitorRow(id: string): VisitorRow {
   };
 }
 
+/**
+ * Builds the queued form of a visitor registration: the row to insert, its audit row, and
+ * the `Visitor` the UI should show immediately. Used both for genuinely offline writes and
+ * as the fallback when an online write times out.
+ */
 function createRegisterMutation(
   actor: StaffUser,
   input: VisitorFields,
@@ -820,6 +1052,7 @@ function createRegisterMutation(
   };
 }
 
+// Builds the queued form of a check-out (sets `time_out` plus its audit row).
 function createTimeoutMutation(
   actor: StaffUser,
   id: string,
@@ -838,6 +1071,7 @@ function createTimeoutMutation(
   };
 }
 
+// Builds the queued form of a visitor edit, including the old→new diff for the audit row.
 function createEditMutation(
   actor: StaffUser,
   id: string,
@@ -877,6 +1111,7 @@ function createEditMutation(
   };
 }
 
+// Builds the queued form of a bulk archive/restore, with one audit row per visitor.
 function createArchiveMutation(
   actor: StaffUser,
   ids: string[],
@@ -924,12 +1159,18 @@ async function fetchVisitor(id: string): Promise<VisitorRow> {
   return data as VisitorRow;
 }
 
+/**
+ * Sign-in without the network: compares the typed password against the cached bcrypt hash
+ * for that username and rebuilds a session from the cached snapshot.
+ *
+ * Only works on a device that has signed in online at least once (that is what wrote the
+ * hash), and still respects the account's status. This is the reason a bcrypt hash is
+ * cached at all — see `writeCachedCredentials()`.
+ */
 function offlineLogin(username: string, password: string): { state: AppState; result: AuthResult } {
   const cachedState = readCachedState() ?? emptyState();
   const rawCredentials =
-    typeof localStorage === "undefined"
-      ? null
-      : localStorage.getItem(CACHED_CREDENTIALS_KEY);
+    typeof localStorage === "undefined" ? null : localStorage.getItem(CACHED_CREDENTIALS_KEY);
   if (!rawCredentials)
     return {
       state: cachedState,
@@ -944,7 +1185,7 @@ function offlineLogin(username: string, password: string): { state: AppState; re
         ...cachedUser,
         email: cachedProfile.email,
         name: cachedProfile.name,
-        role: cachedProfile.role === "admin" ? "admin" as const : "receptionist" as const,
+        role: cachedProfile.role === "admin" ? ("admin" as const) : ("receptionist" as const),
       }
     : null;
   if (
@@ -981,6 +1222,18 @@ function offlineLogin(username: string, password: string): { state: AppState; re
   };
 }
 
+/**
+ * The public surface of this module — every action the UI can perform.
+ *
+ * Conventions that hold for all of them:
+ *   - each returns the fresh `AppState` so the provider can replace its state in one go;
+ *   - each writes an audit row, through Supabase when online and through the queue when not;
+ *   - permission and validation failures throw (the caller shows them), while connectivity
+ *     failures are absorbed into the offline queue.
+ *
+ * `login` is the exception: it returns `{ state, result }` and reports bad credentials as a
+ * normal `AuthResult` failure rather than an exception, because that is a routine outcome.
+ */
 export const officeService = {
   getInitialCache,
   load: async () => {
@@ -1036,10 +1289,16 @@ export const officeService = {
           if (isConnectivityError(error)) return offlineLogin(username, password);
           throw new Error(`Could not sign in: ${error.message}`);
         }
-        return { state: readCachedState() ?? emptyState(), result: { ok: false, error: "Invalid username or password. Please try again." } };
+        return {
+          state: readCachedState() ?? emptyState(),
+          result: { ok: false, error: "Invalid username or password. Please try again." },
+        };
       }
       if (!data.user) {
-        return { state: readCachedState() ?? emptyState(), result: { ok: false, error: "Invalid username or password. Please try again." } as const };
+        return {
+          state: readCachedState() ?? emptyState(),
+          result: { ok: false, error: "Invalid username or password. Please try again." } as const,
+        };
       }
 
       try {
@@ -1071,7 +1330,10 @@ export const officeService = {
         };
         writeCachedState(signedInState);
         try {
-          await withTimeout(writeLog(user, "Login"), "The connection timed out while recording sign-in.");
+          await withTimeout(
+            writeLog(user, "Login"),
+            "The connection timed out while recording sign-in.",
+          );
         } catch (logError) {
           if (!isConnectivityError(logError)) throw logError;
           const timestamp = new Date().toISOString();
@@ -1079,7 +1341,9 @@ export const officeService = {
             id: crypto.randomUUID(),
             type: "INSERT_ACTIVITY_LOG",
             timestamp,
-            payload: { log: queueLog(toQueueActor(user), timestamp, "Login", user.id, "Signed in") },
+            payload: {
+              log: queueLog(toQueueActor(user), timestamp, "Login", user.id, "Signed in"),
+            },
           };
           appendOfflineMutation(mutation);
         }

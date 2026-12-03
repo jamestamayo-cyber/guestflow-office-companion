@@ -14,9 +14,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Sign in — Administrative Services Office" },
-      { name: "description", content: "Secure sign-in for office staff and administrators to manage the digital visitor logbook." },
+      {
+        name: "description",
+        content:
+          "Secure sign-in for office staff and administrators to manage the digital visitor logbook.",
+      },
       { property: "og:title", content: "Sign in — Administrative Services Office" },
-      { property: "og:description", content: "Secure sign-in for office staff and administrators to manage the digital visitor logbook." },
+      {
+        property: "og:description",
+        content:
+          "Secure sign-in for office staff and administrators to manage the digital visitor logbook.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -49,17 +57,20 @@ function LoginPage() {
     }
     setSaving(true);
     try {
-    const result = await login(username, password);
-    if (!result.ok) {
-      setError(result.error);
-      toast.error(result.error);
-      setPassword("");
-      return;
+      const result = await login(username, password);
+      if (!result.ok) {
+        setError(result.error);
+        toast.error(result.error);
+        setPassword("");
+        return;
+      }
+      toast.success(`Welcome back, ${result.user.name.split(" ")[0]}`);
+      navigate({ to: homeForRole(result.user.role) });
+    } catch {
+      setError("Sign-in could not be completed. Please retry.");
+    } finally {
+      setSaving(false);
     }
-    toast.success(`Welcome back, ${result.user.name.split(" ")[0]}`);
-    navigate({ to: homeForRole(result.user.role) });
-    } catch { setError("Sign-in could not be completed. Please retry."); }
-    finally { setSaving(false); }
   };
 
   return (
@@ -83,8 +94,8 @@ function LoginPage() {
             Administrative <span className="text-neon">Services Office</span>
           </h1>
           <p className="mt-5 text-base text-primary-foreground/75">
-            Register visitors, record time-in and time-out, and keep a visitor activity history — all from the front
-            desk.
+            Register visitors, record time-in and time-out, and keep a visitor activity history —
+            all from the front desk.
           </p>
           <div className="mt-10 grid grid-cols-3 gap-3">
             {[
@@ -92,7 +103,10 @@ function LoginPage() {
               ["Masked", "contact data"],
               ["Logged", "every change"],
             ].map(([a, b]) => (
-              <div key={a} className="rounded-xl bg-primary-foreground/8 p-4 ring-1 ring-primary-foreground/15">
+              <div
+                key={a}
+                className="rounded-xl bg-primary-foreground/8 p-4 ring-1 ring-primary-foreground/15"
+              >
                 <p className="text-sm font-semibold text-neon">{a}</p>
                 <p className="text-xs text-primary-foreground/70">{b}</p>
               </div>
@@ -115,17 +129,24 @@ function LoginPage() {
 
           {loadError && <LoadError />}
           <h2 className="text-3xl font-bold">Sign in</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Use the account issued by your office administrator.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Use the account issued by your office administrator.
+          </p>
 
           <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
             {error && (
-              <div role="alert" className="flex gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3.5 py-3 text-sm text-destructive">
+              <div
+                role="alert"
+                className="flex gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3.5 py-3 text-sm text-destructive"
+              >
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
                 {error}
               </div>
             )}
             <div>
-              <Label htmlFor="username" className="mb-1.5 block">Username</Label>
+              <Label htmlFor="username" className="mb-1.5 block">
+                Username
+              </Label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -137,12 +158,17 @@ function LoginPage() {
                     setError(null);
                   }}
                   placeholder="Office username"
-                  className={cn("h-11 rounded-lg bg-card pl-9", touched && !username.trim() && "border-destructive")}
+                  className={cn(
+                    "h-11 rounded-lg bg-card pl-9",
+                    touched && !username.trim() && "border-destructive",
+                  )}
                 />
               </div>
             </div>
             <div>
-              <Label htmlFor="password" className="mb-1.5 block">Password</Label>
+              <Label htmlFor="password" className="mb-1.5 block">
+                Password
+              </Label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -155,9 +181,14 @@ function LoginPage() {
                     setError(null);
                   }}
                   placeholder="••••••••"
-                  className={cn("h-11 rounded-lg bg-card px-9", touched && !password && "border-destructive")}
+                  className={cn(
+                    "h-11 rounded-lg bg-card px-9",
+                    touched && !password && "border-destructive",
+                  )}
                 />
-                <Button variant="ghost" size="icon"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   type="button"
                   onClick={() => setShow((s) => !s)}
                   className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -168,7 +199,13 @@ function LoginPage() {
               </div>
             </div>
             <Button type="submit" size="lg" className="w-full" disabled={saving}>
-              {saving ? <><LoaderCircle className="animate-spin" /> Signing in…</> : "Sign in"}
+              {saving ? (
+                <>
+                  <LoaderCircle className="animate-spin" /> Signing in…
+                </>
+              ) : (
+                "Sign in"
+              )}
             </Button>
           </form>
 
@@ -179,7 +216,9 @@ function LoginPage() {
           <div className="mt-8 rounded-xl border border-dashed bg-card p-4 text-xs">
             <p className="mb-2 font-semibold text-foreground">Administrative Services Office</p>
             <p className="text-muted-foreground">Visitor reception · Staff access</p>
-            <p className="mt-2 text-muted-foreground">Need access? Contact your office administrator.</p>
+            <p className="mt-2 text-muted-foreground">
+              Need access? Contact your office administrator.
+            </p>
           </div>
         </div>
       </main>

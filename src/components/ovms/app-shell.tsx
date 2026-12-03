@@ -1,3 +1,12 @@
+/**
+ * The signed-in application shell: sidebar navigation, header identity, idle-timeout
+ * handling and the session-expired screen.
+ *
+ * The idle timer lives here because this component wraps every authenticated page — one
+ * timer for the whole app rather than one per screen. It reads the session's
+ * `lastActivityAt` from the store and calls `touchSession()`/`expireSession()`, so the
+ * timeout survives a reload and matches what the data layer considers a valid session.
+ */
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Clock, LogOut, ShieldCheck, TimerReset } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -107,7 +116,12 @@ function AppSidebar({ user, onLogout }: { user: StaffUser; onLogout: () => void 
           {!collapsed && (
             <div className="min-w-0 leading-tight">
               <p className="truncate text-sm font-bold text-sidebar-accent-foreground">OVMS</p>
-              <p className="truncate text-[11px] text-sidebar-foreground/90" title="Administrative Services Office">Administrative Services Office</p>
+              <p
+                className="truncate text-[11px] text-sidebar-foreground/90"
+                title="Administrative Services Office"
+              >
+                Administrative Services Office
+              </p>
             </div>
           )}
         </div>
@@ -149,9 +163,15 @@ function AppSidebar({ user, onLogout }: { user: StaffUser; onLogout: () => void 
       <SidebarFooter className="p-3">
         {!collapsed && (
           <div className="mb-2 rounded-xl bg-sidebar-accent p-3">
-            <p className="text-[10px] uppercase tracking-[0.14em] text-sidebar-foreground/85">Logged in as</p>
-            <p className="mt-0.5 truncate text-sm font-semibold text-sidebar-accent-foreground">{user.name}</p>
-            <p className="truncate font-mono text-[11px] text-sidebar-foreground/90">@{user.username}</p>
+            <p className="text-[10px] uppercase tracking-[0.14em] text-sidebar-foreground/85">
+              Logged in as
+            </p>
+            <p className="mt-0.5 truncate text-sm font-semibold text-sidebar-accent-foreground">
+              {user.name}
+            </p>
+            <p className="truncate font-mono text-[11px] text-sidebar-foreground/90">
+              @{user.username}
+            </p>
           </div>
         )}
         <SidebarMenu>
@@ -187,13 +207,18 @@ export function AppShell({ user, children }: { user: StaffUser; children: ReactN
     <SidebarProvider>
       <AppSidebar user={user} onLogout={handleLogout} />
       <SidebarInset className="min-w-0 bg-background">
-        <header data-print-hide className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card/90 px-3 backdrop-blur sm:px-5">
+        <header
+          data-print-hide
+          className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card/90 px-3 backdrop-blur sm:px-5"
+        >
           <SidebarTrigger className="size-9" />
           <div className="hidden h-6 w-px bg-border sm:block" />
           <div
             className={cn(
               "hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium md:flex",
-              warningOpen ? "bg-warning-soft text-warning-foreground" : "bg-muted text-muted-foreground",
+              warningOpen
+                ? "bg-warning-soft text-warning-foreground"
+                : "bg-muted text-muted-foreground",
             )}
             title="You are logged out automatically after 15 minutes of inactivity"
           >
@@ -210,12 +235,20 @@ export function AppShell({ user, children }: { user: StaffUser; children: ReactN
             <div className="hidden size-9 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground sm:flex">
               {initials(user.name)}
             </div>
-            <Button variant="ghost" size="icon" onClick={handleLogout} aria-label="Log out" title="Log out">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleLogout}
+              aria-label="Log out"
+              title="Log out"
+            >
               <LogOut />
             </Button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
       </SidebarInset>
 
       <Dialog open={warningOpen} onOpenChange={(o) => !o && reset()}>
@@ -227,8 +260,10 @@ export function AppShell({ user, children }: { user: StaffUser; children: ReactN
             <DialogTitle>Are you still there?</DialogTitle>
             <DialogDescription>
               For security, you'll be logged out automatically in{" "}
-              <span className="tabular font-mono font-semibold text-foreground">{mmss(remaining)}</span> due to
-              inactivity.
+              <span className="tabular font-mono font-semibold text-foreground">
+                {mmss(remaining)}
+              </span>{" "}
+              due to inactivity.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
@@ -250,7 +285,11 @@ export function SessionExpiredScreen() {
     <div className="min-h-screen bg-brand-gradient">
       <div className="grid-dots min-h-screen">
         <Dialog open>
-          <DialogContent className="rounded-2xl sm:max-w-md [&>button]:hidden" onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
+          <DialogContent
+            className="rounded-2xl sm:max-w-md [&>button]:hidden"
+            onEscapeKeyDown={(e) => e.preventDefault()}
+            onPointerDownOutside={(e) => e.preventDefault()}
+          >
             <DialogHeader>
               <div className="mb-2 flex size-12 items-center justify-center rounded-2xl bg-destructive-soft text-destructive">
                 <Clock className="size-6" />

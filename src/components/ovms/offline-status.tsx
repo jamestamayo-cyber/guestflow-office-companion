@@ -1,7 +1,20 @@
+/**
+ * The offline/queue indicator shown in the app shell.
+ *
+ * It reports three things a front-desk user genuinely needs: whether the browser is online,
+ * how many changes are still waiting to sync, and whether a sync just succeeded or failed.
+ * State comes from `officeService` (which owns the queue) and from custom events it
+ * dispatches, so this component never polls and never mutates anything itself.
+ */
 import { useEffect, useState } from "react";
 import { Check, RefreshCw, WifiOff } from "lucide-react";
 import { officeService } from "@/services/ovms";
 
+/**
+ * Renders the badge and, when there is work pending, a sync action. Subscribes to the
+ * service's queue and sync events on mount and cleans the listeners up on unmount; the
+ * "all synced" confirmation is shown briefly via a timer rather than staying on screen.
+ */
 export function OfflineStatus() {
   const [offline, setOffline] = useState(
     () => typeof navigator !== "undefined" && !navigator.onLine,
@@ -58,9 +71,7 @@ export function OfflineStatus() {
     <div
       role="status"
       className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-        offline
-          ? "bg-warning-soft text-warning-foreground"
-          : "bg-success-soft text-success"
+        offline ? "bg-warning-soft text-warning-foreground" : "bg-success-soft text-success"
       }`}
     >
       <StatusIcon className={`size-3.5 ${syncing ? "animate-spin" : ""}`} />

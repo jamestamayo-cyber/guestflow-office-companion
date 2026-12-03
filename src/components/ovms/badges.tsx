@@ -6,7 +6,9 @@ import { cn } from "@/lib/utils";
 function Dot({ pulse, className }: { pulse?: boolean; className?: string }) {
   return (
     <span className={cn("relative flex size-1.5", className)}>
-      {pulse && <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60" />}
+      {pulse && (
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60" />
+      )}
       <span className="relative inline-flex size-1.5 rounded-full bg-current" />
     </span>
   );

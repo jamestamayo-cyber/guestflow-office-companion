@@ -7,7 +7,11 @@ import { useCurrentUser, useOvms } from "@/lib/ovms/store";
 import { pageHead } from "@/lib/ovms/head";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => pageHead("Front Desk Dashboard", "Today's visitor count and quick actions for the reception desk."),
+  head: () =>
+    pageHead(
+      "Front Desk Dashboard",
+      "Today's visitor count and quick actions for the reception desk.",
+    ),
   component: ReceptionDashboard,
 });
 
@@ -32,11 +36,24 @@ function ReceptionDashboard() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <StatCard label="Today's visitors" value={todayCount} hint="Registered since the office opened" icon={CalendarCheck} />
-        <StatCard label="Currently inside the office" value={inside} hint="Not yet timed out" icon={DoorOpen} tone="dark" />
+        <StatCard
+          label="Today's visitors"
+          value={todayCount}
+          hint="Registered since the office opened"
+          icon={CalendarCheck}
+        />
+        <StatCard
+          label="Currently inside the office"
+          value={inside}
+          hint="Not yet timed out"
+          icon={DoorOpen}
+          tone="dark"
+        />
       </div>
 
-      <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">Quick actions</h2>
+      <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+        Quick actions
+      </h2>
       <div className="grid gap-4 md:grid-cols-2">
         <Link
           to="/register"

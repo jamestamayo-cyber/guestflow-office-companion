@@ -5,7 +5,14 @@ import { DoorOpen, LogOut, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { EmptyState, PageHeader, Panel } from "@/components/ovms/page-header";
 import { VisitorStatusBadge } from "@/components/ovms/badges";
 import { ConfirmDialog } from "@/components/ovms/confirm-dialog";
@@ -16,7 +23,8 @@ import type { Visitor } from "@/lib/ovms/types";
 import { format } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/current-visitors")({
-  head: () => pageHead("Current Visitors", "Visitors currently inside the office, with time-out recording."),
+  head: () =>
+    pageHead("Current Visitors", "Visitors currently inside the office, with time-out recording."),
   component: CurrentVisitors,
 });
 
@@ -40,7 +48,16 @@ function CurrentVisitors() {
     setTarget(null);
   };
 
-  const table = useTableData(inside, [{ label: "Date", value: (v) => -Date.parse(v.timeIn) }, { label: "Name", value: (v) => v.fullName }, { label: "Department", value: (v) => v.host }, { label: "Purpose", value: (v) => v.purpose }], (v) => `${v.id} ${v.fullName} ${v.host} ${v.purpose}`);
+  const table = useTableData(
+    inside,
+    [
+      { label: "Date", value: (v) => -Date.parse(v.timeIn) },
+      { label: "Name", value: (v) => v.fullName },
+      { label: "Department", value: (v) => v.host },
+      { label: "Purpose", value: (v) => v.purpose },
+    ],
+    (v) => `${v.id} ${v.fullName} ${v.host} ${v.purpose}`,
+  );
 
   return (
     <>
@@ -58,56 +75,62 @@ function CurrentVisitors() {
       />
       <Panel className="overflow-hidden">
         <DataState>
-        {table.controls}
-        {table.total === 0 ? (
-          <EmptyState icon={<DoorOpen className="size-6" />} title="No one is inside" description="Visitors appear here as soon as they're registered." />
-        ) : (
-          <div className="overflow-x-auto">
-            <Table className="min-w-[760px]">
-              <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead className="pl-5">Visitor</TableHead>
-                  <TableHead>Purpose</TableHead>
-                  <TableHead>Host / department</TableHead>
-                  <TableHead>Time-in</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="pr-5 text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {table.rows.map((v) => (
-                  <TableRow key={v.id}>
-                    <TableCell className="pl-5">
-                      <div className="flex items-center gap-3">
-                        <div className="flex size-9 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
-                          {initials(v.fullName)}
-                        </div>
-                        <div>
-                          <p className="font-semibold">{v.fullName}</p>
-                          <p className="font-mono text-[11px] text-muted-foreground">{v.id}</p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>{v.purpose}</TableCell>
-                    <TableCell>{v.host}</TableCell>
-                    <TableCell>
-                      <p className="tabular font-medium">{fmtTime(v.timeIn)}</p>
-                      <p className="text-xs text-muted-foreground">{fmtTimeInside(v.timeIn)} inside</p>
-                    </TableCell>
-                    <TableCell>
-                      <VisitorStatusBadge visitor={v} />
-                    </TableCell>
-                    <TableCell className="pr-5 text-right">
-                      <Button size="sm" variant="neon" onClick={() => setTarget(v)}>
-                        <LogOut /> Record Time-Out
-                      </Button>
-                    </TableCell>
+          {table.controls}
+          {table.total === 0 ? (
+            <EmptyState
+              icon={<DoorOpen className="size-6" />}
+              title="No one is inside"
+              description="Visitors appear here as soon as they're registered."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <Table className="min-w-[760px]">
+                <TableHeader>
+                  <TableRow className="bg-muted/50 hover:bg-muted/50">
+                    <TableHead className="pl-5">Visitor</TableHead>
+                    <TableHead>Purpose</TableHead>
+                    <TableHead>Host / department</TableHead>
+                    <TableHead>Time-in</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-5 text-right">Action</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+                </TableHeader>
+                <TableBody>
+                  {table.rows.map((v) => (
+                    <TableRow key={v.id}>
+                      <TableCell className="pl-5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex size-9 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
+                            {initials(v.fullName)}
+                          </div>
+                          <div>
+                            <p className="font-semibold">{v.fullName}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">{v.id}</p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>{v.purpose}</TableCell>
+                      <TableCell>{v.host}</TableCell>
+                      <TableCell>
+                        <p className="tabular font-medium">{fmtTime(v.timeIn)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {fmtTimeInside(v.timeIn)} inside
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <VisitorStatusBadge visitor={v} />
+                      </TableCell>
+                      <TableCell className="pr-5 text-right">
+                        <Button size="sm" variant="neon" onClick={() => setTarget(v)}>
+                          <LogOut /> Record Time-Out
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </DataState>
       </Panel>
 

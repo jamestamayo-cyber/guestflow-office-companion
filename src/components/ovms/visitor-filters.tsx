@@ -2,7 +2,13 @@ import { Search, X } from "lucide-react";
 import { isSameDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { visitorStatus } from "@/lib/ovms/format";
 import { PURPOSES, type Visitor } from "@/lib/ovms/types";
 
@@ -18,11 +24,22 @@ export const emptyFilters: VisitorFilterState = { q: "", date: "", status: "all"
 export function applyVisitorFilters(list: Visitor[], f: VisitorFilterState) {
   const q = f.q.trim().toLowerCase();
   return list
-    .filter((v) => !q || v.fullName.toLowerCase().includes(q) || v.id.toLowerCase().includes(q) || v.host.toLowerCase().includes(q) || v.purpose.toLowerCase().includes(q))
+    .filter(
+      (v) =>
+        !q ||
+        v.fullName.toLowerCase().includes(q) ||
+        v.id.toLowerCase().includes(q) ||
+        v.host.toLowerCase().includes(q) ||
+        v.purpose.toLowerCase().includes(q),
+    )
     .filter((v) => !f.date || isSameDay(new Date(v.timeIn), new Date(`${f.date}T00:00:00`)))
     .filter((v) => f.status === "all" || visitorStatus(v) === f.status)
     .filter((v) =>
-      f.purpose === "all" ? true : f.purpose === "Other" ? v.purpose.startsWith("Other") : v.purpose === f.purpose,
+      f.purpose === "all"
+        ? true
+        : f.purpose === "Other"
+          ? v.purpose.startsWith("Other")
+          : v.purpose === f.purpose,
     )
     .sort((a, b) => b.timeIn.localeCompare(a.timeIn));
 }
@@ -83,7 +100,12 @@ export function VisitorFilters({
           <SelectItem value="Other">Other</SelectItem>
         </SelectContent>
       </Select>
-      <Button variant="ghost" className="h-10" onClick={() => onChange(emptyFilters)} disabled={!dirty}>
+      <Button
+        variant="ghost"
+        className="h-10"
+        onClick={() => onChange(emptyFilters)}
+        disabled={!dirty}
+      >
         <X /> Clear
       </Button>
     </div>

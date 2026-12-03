@@ -37,7 +37,11 @@ export function ConfirmDialog({
       <AlertDialogContent className="rounded-2xl">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          {description && <AlertDialogDescription asChild><div>{description}</div></AlertDialogDescription>}
+          {description && (
+            <AlertDialogDescription asChild>
+              <div>{description}</div>
+            </AlertDialogDescription>
+          )}
         </AlertDialogHeader>
         {children}
         <AlertDialogFooter>
@@ -48,11 +52,17 @@ export function ConfirmDialog({
             onClick={async (event) => {
               event.preventDefault();
               setSaving(true);
-              try { await onConfirm(); } catch { /* Service reports the error; leave confirmation open for retry. */ }
-              finally { setSaving(false); }
+              try {
+                await onConfirm();
+              } catch {
+                /* Service reports the error; leave confirmation open for retry. */
+              } finally {
+                setSaving(false);
+              }
             }}
           >
-            {saving && <LoaderCircle className="mr-2 size-4 animate-spin" />}{saving ? "Saving…" : confirmLabel}
+            {saving && <LoaderCircle className="mr-2 size-4 animate-spin" />}
+            {saving ? "Saving…" : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,15 +1,32 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { FieldError } from "./notices";
 import { HOSTS, PURPOSES } from "@/lib/ovms/types";
 import type { VisitorErrors, VisitorInput } from "@/lib/ovms/validation";
 import { cn } from "@/lib/utils";
 
-export const emptyVisitorInput: VisitorInput = { fullName: "", contact: "", purpose: "", purposeOther: "", host: "" };
+export const emptyVisitorInput: VisitorInput = {
+  fullName: "",
+  contact: "",
+  purpose: "",
+  purposeOther: "",
+  host: "",
+};
 
 /** Splits a stored purpose ("Other: Building inspection") back into form fields. */
-export function toVisitorInput(v: { fullName: string; contact: string; purpose: string; host: string }): VisitorInput {
+export function toVisitorInput(v: {
+  fullName: string;
+  contact: string;
+  purpose: string;
+  host: string;
+}): VisitorInput {
   const known = (PURPOSES as readonly string[]).includes(v.purpose);
   return {
     fullName: v.fullName,
@@ -37,7 +54,8 @@ export function VisitorFields({
   onBlur?: (field: keyof VisitorInput) => void;
   idPrefix?: string;
 }) {
-  const err = (k: keyof VisitorInput) => (errors[k] ? "border-destructive focus-visible:ring-destructive" : "");
+  const err = (k: keyof VisitorInput) =>
+    errors[k] ? "border-destructive focus-visible:ring-destructive" : "";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <div className="sm:col-span-2">
@@ -73,7 +91,9 @@ export function VisitorFields({
         {errors.contact ? (
           <FieldError message={errors.contact} />
         ) : (
-          <p className="mt-1.5 text-xs text-muted-foreground">Mobile number, 11 digits starting with 09.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Mobile number, 11 digits starting with 09.
+          </p>
         )}
       </div>
       <div>
@@ -87,7 +107,10 @@ export function VisitorFields({
             onBlur?.("purpose");
           }}
         >
-          <SelectTrigger className={cn("h-11 rounded-lg", err("purpose"))} aria-invalid={!!errors.purpose}>
+          <SelectTrigger
+            className={cn("h-11 rounded-lg", err("purpose"))}
+            aria-invalid={!!errors.purpose}
+          >
             <SelectValue placeholder="Select purpose" />
           </SelectTrigger>
           <SelectContent>
