@@ -290,6 +290,13 @@ Development and build need **Node 22 or newer**. On Node 20 the dev server start
 every page returns HTTP 500 (`Error: Node.js detected but native WebSocket not found`), because
 `supabase-js` uses Node's native WebSocket.
 
+One caveat for very new Node versions (25/26): Node ships an experimental `localStorage` global
+that stays disabled unless the runtime is started with `--localstorage-file`. Vitest's jsdom
+environment does not replace globals that already exist, so the storage-backed tests fail with
+`localStorage is not available because --localstorage-file was not provided`.
+`src/test/setup.ts` installs an in-memory `Storage` for that reason, which keeps `npm test`
+identical on Node 22 and Node 26.
+
 ### GitHub — source control
 
 The repository (`jamestamayo-cyber/guestflow-office-companion`) is the shared source of truth;
