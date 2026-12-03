@@ -36,7 +36,12 @@ import { sessionRemaining, type AuthResult } from "@/lib/ovms/rules";
 import { toLocalPhone } from "@/lib/ovms/format";
 import { isValidUsername, validateVisitor } from "@/lib/ovms/validation";
 import type { ActivityLog, AppState, LogAction, Role, StaffUser, Visitor } from "@/lib/ovms/types";
-import { staffAccountSchema, type StaffAccountInput, type StaffAccountResult } from "@/lib/ovms/staff-account";
+import {
+  staffAccountSchema,
+  type StaffAccountInput,
+  type StaffAccountResult,
+} from "@/lib/ovms/staff-account";
+import type { ResetStaffAccountResult } from "@/lib/ovms/staff-account.server";
 
 // ---------------------------------------------------------------------------
 // Row types — the exact snake_case shapes returned by Postgres.
@@ -1691,12 +1696,19 @@ export const officeService = {
       });
     }),
 
-  resetPassword: async (_id: string) => {
-    await getActor(true);
-    throw new Error(
-      "Supabase Auth does not allow browser-side password resets for other users. Use a trusted password-reset or invitation flow.",
-    );
-  },
+  resetPassword: (
+    id: string,
+    reset: (options: { data: { targetUserId: string } }) => Promise<ResetStaffAccountResult>,
+  ) =>
+    mutate(async () => {
+      if (!isBrowserOnline()) {
+        throw new Error("Connect to the internet to reset staff passwords.");
+      }
+      await getActor(true);
+      const result = await reset({ data: { targetUserId: id } });
+      if (!result.ok) throw new Error(result.error);
+      return result.password;
+    }),
 
   logExport: (details: string) =>
     mutate(async () => {

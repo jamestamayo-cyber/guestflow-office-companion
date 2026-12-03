@@ -23,7 +23,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { createStaffAccount } from "./staff-account.functions";
+import { createStaffAccount, resetStaffAccount } from "./staff-account.functions";
 import { officeService, type StaffResult, type VisitorFields } from "@/services/ovms";
 import type { AuthResult } from "./rules";
 import type { AppState, Role, StaffUser, Visitor } from "./types";
@@ -74,6 +74,7 @@ const Ctx = createContext<Store | null>(null);
  */
 export function OvmsProvider({ children }: { children: ReactNode }) {
   const provisionStaff = useServerFn(createStaffAccount);
+  const resetStaff = useServerFn(resetStaffAccount);
   const [initialCache] = useState(() => officeService.getInitialCache());
   const [state, setState] = useState<AppState>(initialCache.state);
   const [hydrated, setHydrated] = useState(initialCache.cached);
@@ -178,10 +179,10 @@ export function OvmsProvider({ children }: { children: ReactNode }) {
       addStaff: (input) => run(() => officeService.addStaff(input, provisionStaff)),
       updateStaff: (id, input) => run(() => officeService.updateStaff(id, input)),
       setStaffStatus: (id, status) => run(() => officeService.setStaffStatus(id, status)),
-      resetPassword: (id) => run(() => officeService.resetPassword(id)),
+      resetPassword: (id) => run(() => officeService.resetPassword(id, resetStaff)),
       logExport: (details) => run(() => officeService.logExport(details)),
     }),
-    [state, hydrated, loading, error, retry, sessionExpired, run, provisionStaff],
+    [state, hydrated, loading, error, retry, sessionExpired, run, provisionStaff, resetStaff],
   );
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
