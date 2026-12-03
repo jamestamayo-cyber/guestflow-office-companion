@@ -1,7 +1,7 @@
 import { useTableData } from "@/components/ovms/table-tools";
 import { DataState } from "@/components/ovms/data-state";
 import { createFileRoute } from "@tanstack/react-router";
-import { Copy, KeyRound, Pencil, Power, UserPlus } from "lucide-react";
+import { Copy, KeyRound, LoaderCircle, Pencil, Power, UserPlus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -276,6 +276,7 @@ function StaffForm({ mode, onClose }: { mode: NonNullable<FormMode>; onClose: ()
   const [password, setPassword] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string>();
+  const [saving, setSaving] = useState(false);
 
   const errors = {
     name: !name.trim() ? "Full name is required." : undefined,
@@ -292,24 +293,32 @@ function StaffForm({ mode, onClose }: { mode: NonNullable<FormMode>; onClose: ()
   const show = (k: keyof typeof errors) => (submitted ? errors[k] : undefined);
 
   const save = async () => {
+    if (saving) return;
     setSubmitted(true);
     setServerError(undefined);
     if (errors.name || errors.username || errors.password) {
       toast.error("Please fix the highlighted fields.");
       return;
     }
-    const res = editing
-      ? await updateStaff(editing.id, { name, username, role })
-      : await addStaff({ name, username, role, password });
-    if (!res.ok) {
-      setServerError(res.error);
-      toast.error(res.error ?? "Account could not be saved.");
-      return;
+    setSaving(true);
+    try {
+      const res = editing
+        ? await updateStaff(editing.id, { name, username, role })
+        : await addStaff({ name, username, role, password });
+      if (!res.ok) {
+        setServerError(res.error);
+        toast.error(res.error ?? "Account could not be saved.");
+        return;
+      }
+      toast.success(editing ? `${name} updated` : `${name} added`, {
+        description: editing ? undefined : "They can now sign in with the temporary password.",
+      });
+      onClose();
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : "Account could not be saved. Please retry.");
+    } finally {
+      setSaving(false);
     }
-    toast.success(editing ? `${name} updated` : `${name} added`, {
-      description: editing ? undefined : "They can now sign in with the temporary password.",
-    });
-    onClose();
   };
 
   return (
@@ -322,7 +331,7 @@ function StaffForm({ mode, onClose }: { mode: NonNullable<FormMode>; onClose: ()
             : "Create login credentials for a new staff member."}
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-4">
+      <fieldset disabled={saving} className="space-y-4">
         <div>
           <Label htmlFor="s-name" className="mb-1.5 block">
             Full name
@@ -389,12 +398,15 @@ function StaffForm({ mode, onClose }: { mode: NonNullable<FormMode>; onClose: ()
         <AuditNotice>
           Account changes are recorded in Activity Logs. Passwords are never shown in logs.
         </AuditNotice>
-      </div>
+      </fieldset>
       <DialogFooter className="gap-2">
-        <Button variant="outline" onClick={onClose}>
+        <Button variant="outline" onClick={onClose} disabled={saving}>
           Cancel
         </Button>
-        <Button onClick={save}>{editing ? "Save changes" : "Add Staff"}</Button>
+        <Button onClick={save} disabled={saving}>
+          {saving && <LoaderCircle className="animate-spin" />}
+          {saving ? "Saving…" : editing ? "Save changes" : "Add Staff"}
+        </Button>
       </DialogFooter>
     </>
   );
