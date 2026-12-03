@@ -1,3 +1,14 @@
+import { useState } from "react";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Command,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -54,6 +65,16 @@ export function VisitorFields({
   onBlur?: (field: keyof VisitorInput) => void;
   idPrefix?: string;
 }) {
+  const [hostOpen, setHostOpen] = useState(false);
+  const [hostSearch, setHostSearch] = useState("");
+  const selectHost = (host: string) => {
+    onChange({ host });
+    onBlur?.("host");
+    setHostOpen(false);
+  };
+  const customHost = hostSearch.trim();
+  const showCustomHost =
+    customHost.length > 0 && !HOSTS.some((host) => host.toLowerCase() === customHost.toLowerCase());
   const err = (k: keyof VisitorInput) =>
     errors[k] ? "border-destructive focus-visible:ring-destructive" : "";
   return (
@@ -144,21 +165,67 @@ export function VisitorFields({
         <Label htmlFor={`${idPrefix}-host`} className="mb-1.5 block">
           Person / department to visit <span className="text-destructive">*</span>
         </Label>
-        <Input
-          id={`${idPrefix}-host`}
-          list={`${idPrefix}-hosts`}
-          value={values.host}
-          onChange={(e) => onChange({ host: e.target.value })}
-          onBlur={() => onBlur?.("host")}
-          placeholder="e.g. Records Section or Atty. Ramos"
-          className={cn("h-11 rounded-lg", err("host"))}
-          aria-invalid={!!errors.host}
-        />
-        <datalist id={`${idPrefix}-hosts`}>
-          {HOSTS.map((h) => (
-            <option key={h} value={h} />
-          ))}
-        </datalist>
+        <Popover
+          open={hostOpen}
+          onOpenChange={(open) => {
+            setHostOpen(open);
+            if (open) setHostSearch("");
+            else onBlur?.("host");
+          }}
+        >
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              role="combobox"
+              id={`${idPrefix}-host`}
+              aria-expanded={hostOpen}
+              aria-controls={`${idPrefix}-hosts`}
+              aria-invalid={!!errors.host}
+              className={cn("h-11 w-full justify-between rounded-lg px-3 font-normal", err("host"))}
+            >
+              <span className={cn("min-w-0 truncate", !values.host && "text-muted-foreground")}>
+                {values.host || "Select person / department"}
+              </span>
+              <ChevronsUpDown className="shrink-0 text-muted-foreground" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+            <Command>
+              <CommandInput
+                aria-label="Search person or department"
+                placeholder="Search or enter a person / department…"
+                value={hostSearch}
+                onValueChange={setHostSearch}
+              />
+              <CommandList id={`${idPrefix}-hosts`}>
+                <CommandGroup>
+                  {HOSTS.map((host) => (
+                    <CommandItem
+                      key={host}
+                      value={host}
+                      onSelect={() => selectHost(host)}
+                      className="min-h-11"
+                    >
+                      <Check className={cn(values.host === host ? "opacity-100" : "opacity-0")} />
+                      <span className="min-w-0 break-words">{host}</span>
+                    </CommandItem>
+                  ))}
+                  {showCustomHost && (
+                    <CommandItem
+                      value={customHost}
+                      onSelect={() => selectHost(customHost)}
+                      className="min-h-11"
+                    >
+                      <Check className="opacity-0" />
+                      <span className="min-w-0 break-words">Use “{customHost}”</span>
+                    </CommandItem>
+                  )}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
         <FieldError message={errors.host} />
       </div>
     </div>
